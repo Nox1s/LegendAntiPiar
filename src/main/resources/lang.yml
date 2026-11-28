@@ -1,0 +1,65 @@
+# MiniMessage: авторский стиль проекта LEGEND.
+# Строки разбираются только при загрузке конфигурации или /lap reload.
+
+prefix: '<dark_gray>⟦</dark_gray><gradient:#A78BFA:#22D3EE><bold>LEGEND</bold></gradient><dark_gray> / </dark_gray><white>ЗАЩИТА ЧАТА</white><dark_gray>⟧ </dark_gray>'
+
+chat:
+  blocked-link: |
+    <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FB7185><bold>ССЫЛКА ПЕРЕХВАЧЕНА</bold></#FB7185>
+    <dark_gray>│</dark_gray> <white>Внешняя ссылка перехвачена.</white>
+    <dark_gray>╰─</dark_gray> <gray>Публикация сторонних адресов отключена.</gray> <dark_gray>✦</dark_gray>
+
+  blocked-obfuscated-address: |
+    <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FB7185><bold>МАСКИРОВАННЫЙ АДРЕС</bold></#FB7185>
+    <dark_gray>│</dark_gray> <white>Попытка скрыть адрес игрового проекта.</white>
+    <dark_gray>╰─</dark_gray> <gray>Адрес распознан после нормализации текста.</gray> <dark_gray>◈</dark_gray>
+
+  blocked-ip: |
+    <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FB7185><bold>СЕТЕВОЙ АДРЕС ЗАБЛОКИРОВАН</bold></#FB7185>
+    <dark_gray>│</dark_gray> <white>Обнаружен сетевой адрес.</white>
+    <dark_gray>╰─</dark_gray> <gray>Передача IP-адресов в чате запрещена.</gray> <dark_gray>✦</dark_gray>
+
+  blocked-invitation: |
+    <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FBBF24><bold>РЕКЛАМНАЯ КАМПАНИЯ</bold></#FBBF24>
+    <dark_gray>│</dark_gray> <white>Рекламное приглашение на сторонний проект.</white>
+    <dark_gray>╰─</dark_gray> <gray>Сообщение не было опубликовано.</gray> <dark_gray>✦</dark_gray>
+
+  blocked-phrase: |
+    <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FBBF24><bold>СОВПАДЕНИЕ С БЛОК-ЛИСТОМ</bold></#FBBF24>
+    <dark_gray>│</dark_gray> <white>Сообщение содержит запрещённую фразу.</white>
+    <dark_gray>╰─</dark_gray> <gray>Совпадение с локальным блок-листом.</gray> <dark_gray>✦</dark_gray>
+
+  blocked-repeated-invitation: |
+    <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FBBF24><bold>АНТИСПАМ АКТИВЕН</bold></#FBBF24>
+    <dark_gray>│</dark_gray> <white>Обнаружен поток повторяющихся приглашений.</white>
+    <dark_gray>╰─</dark_gray> <gray>Сделайте паузу и не засоряйте чат.</gray> <dark_gray>✦</dark_gray>
+
+  new-player-delay: |
+    <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#A78BFA><bold>ЗАЩИТА НОВЫХ ИГРОКОВ</bold></#A78BFA>
+    <dark_gray>│</dark_gray> <white>Чат временно закрыт для нового аккаунта.</white>
+    <dark_gray>╰─</dark_gray> <gray>Защита помогает остановить рекламный спам.</gray> <dark_gray>✦</dark_gray>
+
+admin:
+  no-permission: '<#FB7185>✕ У вас недостаточно прав для этой команды.</#FB7185>'
+  usage: '<gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>›</dark_gray> <white>/lap <aqua>reload</aqua><dark_gray> · </dark_gray><aqua>refresh</aqua><dark_gray> · </dark_gray><aqua>stats</aqua></white>'
+  reloaded: '<gradient:#34D399:#22D3EE><bold>✓ ПРАВИЛА ПЕРЕЗАГРУЖЕНЫ</bold></gradient> <dark_gray>·</dark_gray> <gray>Настройки, словари и оформление перезагружены.</gray>'
+  refreshed: '<gradient:#34D399:#22D3EE><bold>✓ КЭШ ИГРОКОВ ОБНОВЛЁН</bold></gradient> <dark_gray>·</dark_gray> <gray>Кэш прав игроков обновлён.</gray>'
+  unknown-subcommand: '<#FB7185>✕ Неизвестная подкоманда. Используйте <white>/lap</white>.</#FB7185>'
+  stats-header: '<dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <white>МОНИТОРИНГ</white>'
+  stats-checked: '<dark_gray>│</dark_gray> <gray>Проверено сообщений</gray> <white>%checked%</white>'
+  stats-blocked: '<dark_gray>│</dark_gray> <gray>Заблокировано сообщений</gray> <#FB7185>%blocked%</#FB7185>'
+  stats-average: '<dark_gray>│</dark_gray> <gray>Быстрая проверка · среднее</gray> <#22D3EE>%average% мс</#22D3EE>'
+  stats-maximum: '<dark_gray>│</dark_gray> <gray>Быстрая проверка · максимум</gray> <white>%maximum% мс</white>'
+  stats-p50: '<dark_gray>│</dark_gray> <gray>Задержка · p50</gray> <#22D3EE>%p50% мс</#22D3EE>'
+  stats-p95: '<dark_gray>│</dark_gray> <gray>Задержка · p95</gray> <#22D3EE>%p95% мс</#22D3EE>'
+  stats-p99: '<dark_gray>│</dark_gray> <gray>Задержка · p99</gray> <#22D3EE>%p99% мс</#22D3EE>'
+  stats-incident-queue: '<dark_gray>│</dark_gray> <gray>Очередь инцидентов</gray> <white>%incident_queue%</white>'
+  stats-history-queue: '<dark_gray>│</dark_gray> <gray>Очередь истории</gray> <white>%history_queue%</white>'
+  stats-dropped: '<dark_gray>╰─</dark_gray> <gray>Пропущено фоновых записей</gray> <#FBBF24>%dropped%</#FBBF24>'
+
+
+censor:
+  enabled: "<green>✓ Персональная цензура включена.</green> <gray>Маты и оскорбления скрываются только у вас.</gray>"
+  disabled: "<yellow>Персональная цензура выключена.</yellow> <gray>Сообщения снова отображаются без изменений.</gray>"
+  disabled-by-server: "<red>Персональная цензура отключена администрацией сервера.</red>"
+  player-only: "<red>Эту команду может использовать только игрок.</red>"

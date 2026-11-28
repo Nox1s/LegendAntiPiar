@@ -1,0 +1,240 @@
+package ru.legendmine.antipiar.config;
+
+import org.bukkit.configuration.file.FileConfiguration;
+
+import java.net.IDN;
+import java.text.Normalizer;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/** Неизменяемый снимок настроек, безопасный для чтения из chat-thread. */
+public record PluginSettings(
+        long newPlayerDelayMillis,
+        String bypassPermission,
+        String bypassDelayPermission,
+        boolean blockIpAddresses,
+        boolean blockLinks,
+        boolean blockAdvertisementInvitations,
+        boolean blockRepeatedInvitations,
+        boolean privateMessageFilterEnabled,
+        Set<String> privateMessageCommandsWithTarget,
+        Set<String> privateMessageCommandsWithoutTarget,
+        boolean censorEnabled,
+        String censorReplacement,
+        Set<String> censorWords,
+        int repeatedInvitationThreshold,
+        long repeatedInvitationWindowMillis,
+        Set<String> allowedHosts,
+        Set<String> invitationTerms,
+        Set<String> serverContextTerms,
+        Set<String> blockedPhrases,
+        boolean saveMessageHistory,
+        boolean saveIncidentSamples,
+        int retentionDays
+) {
+
+    private static final Set<String> DEFAULT_INVITATION_TERMS = Set.of(
+            "заходи", "заходите", "заходи к нам", "заходите к нам", "забегай", "забегайте",
+            "зайди", "залетай", "залетайте", "залетай к нам", "залетай на сервер", "залетайте на сервер",
+            "заходи на сервер", "заходите на сервер", "го на сервер", "го играть", "го к нам", "пошли играть",
+            "пошли на сервер", "приходи", "приходите", "приходи на сервер", "подключайся", "подключайтесь",
+            "подключайся к серверу", "подключайтесь к серверу", "присоединяйся", "присоединяйтесь",
+            "приглашаю", "приглашаем", "приглашаем на сервер", "играй у нас", "играйте у нас",
+            "переходи на сервер", "переходите на сервер", "ищу игроков", "ждем игроков", "ждём игроков",
+            "регистрируйся", "регистрируйтесь", "играй",
+            "поиграй", "поиграйте", "переходи", "переходите", "вступай", "вступайте",
+            "заглядывай", "загляните", "joinus", "join us", "join now", "join our", "join our server",
+            "join the server", "join server", "join my server", "join my smp", "join this server",
+            "play now", "play our", "play on", "play here", "playnow", "play with us", "play at",
+            "go play", "go join", "come play", "come join", "come to our", "come to our server",
+            "connect to server", "connect to my server", "connect to our", "enter the server",
+            "enter our server", "visit our server", "visit us",
+            "check out our server", "try our server", "looking for players", "recruiting players",
+            "players wanted", "ищем игроков", "набираем игроков", "нужны игроки", "открыт набор"
+    );
+    private static final Set<String> DEFAULT_SERVER_CONTEXT_TERMS = Set.of(
+            "сервер", "серв", "сервера", "серверу", "сервером", "сервере", "сервак", "серваке", "server", "servers",
+            "minecraft", "майнкрафт", "minecraft server", "майн сервер", "сервер майнкрафт",
+            "realm", "realms", "реалм", "пвп", "pvp", "ванилла", "vanilla", "mc", "анархия", "выживание", "грифер",
+            "bedwars", "skywars", "skyblock", "survival", "anarchy", "factions", "prison",
+            "smp", "проект", "project", "айпи", "ip", "address", "адрес", "launcher",
+            "серверная сеть", "гильдия", "клан", "сеть серверов"
+    );
+
+    public PluginSettings {
+        allowedHosts = Set.copyOf(allowedHosts);
+        invitationTerms = Set.copyOf(invitationTerms);
+        serverContextTerms = Set.copyOf(serverContextTerms);
+        blockedPhrases = Set.copyOf(blockedPhrases);
+        privateMessageCommandsWithTarget = Set.copyOf(privateMessageCommandsWithTarget);
+        privateMessageCommandsWithoutTarget = Set.copyOf(privateMessageCommandsWithoutTarget);
+        censorWords = Set.copyOf(censorWords);
+        censorReplacement = censorReplacement == null || censorReplacement.isEmpty() ? "***" : censorReplacement;
+    }
+
+    public static PluginSettings from(FileConfiguration config, FileConfiguration rules) {
+        long delaySeconds = clamp(config.getLong("chat.new-player-delay-seconds", 30L), 0L, 3_600L);
+        String bypassPermission = config.getString("chat.bypass-permission", "legendantipiar.bypass");
+        String bypassDelayPermission = config.getString(
+                "chat.bypass-delay-permission", "legendantipiar.bypass.delay"
+        );
+
+        Set<String> allowedHosts = new LinkedHashSet<>();
+        for (String configuredHost : config.getStringList("detection.allowed-hosts")) {
+            String host = normalizeConfiguredHost(configuredHost);
+            if (!host.isEmpty()) {
+                allowedHosts.add(host);
+            }
+        }
+
+        Set<String> invitationTerms = readTerms(
+                rules == null ? List.of() : rules.getStringList("invitation-terms"), DEFAULT_INVITATION_TERMS
+        );
+        Set<String> serverContextTerms = readTerms(
+                rules == null ? List.of() : rules.getStringList("server-context-terms"), DEFAULT_SERVER_CONTEXT_TERMS
+        );
+        Set<String> blockedPhrases = readOptionalTerms(
+                rules == null ? List.of() : rules.getStringList("blocked-phrases")
+        );
+        Set<String> censorWords = readOptionalTerms(
+                rules == null ? List.of() : rules.getStringList("censor-words")
+        );
+        Set<String> privateMessageCommandsWithTarget = readCommandNames(
+                config, "private-messages.commands-with-target",
+                Set.of("msg", "tell", "w", "whisper", "m", "pm", "message", "t")
+        );
+        Set<String> privateMessageCommandsWithoutTarget = readCommandNames(
+                config, "private-messages.commands-without-target",
+                Set.of("r", "reply", "respond")
+        );
+        String censorReplacement = config.getString("censor.replacement", "***");
+
+        return new PluginSettings(
+                delaySeconds * 1_000L,
+                validPermission(bypassPermission, "legendantipiar.bypass"),
+                validPermission(bypassDelayPermission, "legendantipiar.bypass.delay"),
+                config.getBoolean("detection.block-ip-addresses", true),
+                config.getBoolean("detection.block-links", true),
+                config.getBoolean("detection.block-advertisement-invitations", true),
+                config.getBoolean("detection.block-repeated-invitations", true),
+                config.getBoolean("private-messages.enabled", true),
+                privateMessageCommandsWithTarget,
+                privateMessageCommandsWithoutTarget,
+                config.getBoolean("censor.enabled", true),
+                censorReplacement == null ? "***" : censorReplacement,
+                censorWords,
+                (int) clamp(config.getLong("detection.repeated-invitation-threshold", 2L), 2L, 10L),
+                clamp(config.getLong("detection.repeated-invitation-window-seconds", 15L), 2L, 300L) * 1_000L,
+                allowedHosts,
+                invitationTerms,
+                serverContextTerms,
+                blockedPhrases,
+                config.getBoolean("storage.save-message-history", false),
+                config.getBoolean("storage.save-incident-samples", false),
+                (int) clamp(config.getLong("storage.retention-days", 30L), 1L, 3_650L)
+        );
+    }
+
+
+    private static Set<String> readCommandNames(FileConfiguration config, String path, Set<String> defaults) {
+        List<String> source = config.contains(path) ? config.getStringList(path) : List.copyOf(defaults);
+        Set<String> result = new LinkedHashSet<>();
+        for (String configuredName : source) {
+            if (configuredName == null) {
+                continue;
+            }
+            String name = configuredName.trim().toLowerCase(Locale.ROOT);
+            while (name.startsWith("/")) {
+                name = name.substring(1);
+            }
+            int namespaceSeparator = name.lastIndexOf(':');
+            if (namespaceSeparator >= 0) {
+                name = name.substring(namespaceSeparator + 1);
+            }
+            if (!name.isBlank() && name.length() <= 32
+                    && name.chars().allMatch(character -> Character.isLetterOrDigit(character)
+                    || character == '_' || character == '-')) {
+                result.add(name);
+            }
+            if (result.size() >= 64) {
+                break;
+            }
+        }
+        return Set.copyOf(result);
+    }
+
+    private static Set<String> readOptionalTerms(List<String> configuredTerms) {
+        if (configuredTerms == null || configuredTerms.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> result = new LinkedHashSet<>();
+        for (String configuredTerm : configuredTerms) {
+            if (configuredTerm == null || configuredTerm.length() > 64 || result.size() >= 128) {
+                continue;
+            }
+            String term = Normalizer.normalize(configuredTerm.trim(), Normalizer.Form.NFKC)
+                    .toLowerCase(Locale.ROOT);
+            if (!term.isBlank()) {
+                result.add(term);
+            }
+        }
+        return Set.copyOf(result);
+    }
+
+    private static Set<String> readTerms(List<String> configuredTerms, Set<String> defaults) {
+        if (configuredTerms == null || configuredTerms.isEmpty()) {
+            return defaults;
+        }
+        Set<String> result = new LinkedHashSet<>();
+        for (String configuredTerm : configuredTerms) {
+            if (configuredTerm == null || configuredTerm.length() > 64 || result.size() >= 128) {
+                continue;
+            }
+            String term = Normalizer.normalize(configuredTerm.trim(), Normalizer.Form.NFKC)
+                    .toLowerCase(Locale.ROOT);
+            if (!term.isBlank()) {
+                result.add(term);
+            }
+        }
+        return result.isEmpty() ? defaults : Set.copyOf(result);
+    }
+
+    private static long clamp(long value, long min, long max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static String validPermission(String permission, String fallback) {
+        if (permission == null || permission.isBlank() || permission.length() > 128) {
+            return fallback;
+        }
+        return permission.trim();
+    }
+
+    private static String normalizeConfiguredHost(String configuredHost) {
+        if (configuredHost == null) {
+            return "";
+        }
+
+        String host = configuredHost.trim().toLowerCase(Locale.ROOT);
+        if (host.startsWith("*.")) {
+            host = host.substring(2);
+        }
+        while (host.startsWith(".")) {
+            host = host.substring(1);
+        }
+        while (host.endsWith(".")) {
+            host = host.substring(0, host.length() - 1);
+        }
+
+        if (host.isEmpty() || host.contains("/") || host.contains(":") || host.contains(" ")) {
+            return "";
+        }
+        try {
+            return IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES).toLowerCase(Locale.ROOT);
+        } catch (IllegalArgumentException exception) {
+            return "";
+        }
+    }
+}

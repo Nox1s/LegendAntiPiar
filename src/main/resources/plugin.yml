@@ -1,0 +1,33 @@
+name: LegendAntiPiar
+version: '${version}'
+main: ru.legendmine.antipiar.LegendAntiPiarPlugin
+description: Лёгкая защита чата от рекламы, IP-адресов и приглашений на сторонние серверы.
+author: LegendMine
+api-version: '1.21'
+
+# Paper Library Loader скачает зависимости из настроенного центрального Maven-зеркала.
+# Они не встраиваются в JAR и не требуют relocation/shading.
+libraries:
+  - org.xerial:sqlite-jdbc:3.54.1.0
+  - org.slf4j:slf4j-api:2.0.20
+  - org.slf4j:slf4j-nop:2.0.20
+
+commands:
+  lap:
+    description: Управление LegendAntiPiar.
+    usage: /lap <reload|refresh|stats>
+    aliases: [legendantipiar]
+  cenzyr:
+    description: Включить или выключить персональную цензуру мата и оскорблений.
+    usage: /cenzyr
+
+permissions:
+  legendantipiar.admin:
+    description: Управление LegendAntiPiar.
+    default: op
+  legendantipiar.bypass:
+    description: Полный обход проверок LegendAntiPiar.
+    default: false
+  legendantipiar.bypass.delay:
+    description: Обход ограничения чата новых игроков.
+    default: false
