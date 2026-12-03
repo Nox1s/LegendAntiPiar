@@ -42,6 +42,9 @@ public final class AlertDispatcher implements AutoCloseable {
     }
 
     public void dispatch(AlertPayload payload) {
+        if (payload.reason() == ModerationReason.NONE) {
+            return;
+        }
         PluginSettings current = settings.get();
         if (current.ignoreNewPlayerDelayAlerts()
                 && payload.reason() == ModerationReason.NEW_PLAYER_DELAY) {
@@ -139,6 +142,7 @@ public final class AlertDispatcher implements AutoCloseable {
             case BLOCKED_PHRASE -> "Запрещённая фраза";
             case REPEATED_INVITATION -> "Спам приглашениями";
             case NEW_PLAYER_DELAY -> "Задержка новичка";
+            case NONE -> "Без причины";
         };
     }
 

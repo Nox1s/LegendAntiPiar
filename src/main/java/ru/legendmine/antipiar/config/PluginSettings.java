@@ -181,7 +181,8 @@ public record PluginSettings(
         }
         String normalized = trimmed.toLowerCase(Locale.ROOT);
         for (Sound sound : Registry.SOUNDS) {
-            if (sound.getKey().value().replace('.', '_').equals(normalized)) {
+            NamespacedKey key = Registry.SOUNDS.getKey(sound);
+            if (key != null && key.value().replace('.', '_').equals(normalized)) {
                 return sound;
             }
         }

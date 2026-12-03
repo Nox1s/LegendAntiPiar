@@ -80,7 +80,7 @@ public final class DiscordWebhookSender implements AutoCloseable {
         int color = switch (payload.reason()) {
             case IP_ADDRESS, LINK, OBFUSCATED_ADDRESS -> 0xFB7185;
             case ADVERTISEMENT_INVITATION, BLOCKED_PHRASE, REPEATED_INVITATION -> 0xFBBF24;
-            case NEW_PLAYER_DELAY -> 0xA78BFA;
+            case NEW_PLAYER_DELAY, NONE -> 0xA78BFA;
         };
 
         String safeMessage = sanitizeCodeBlock(limit(payload.rawMessage(), 512));
@@ -127,6 +127,7 @@ public final class DiscordWebhookSender implements AutoCloseable {
             case BLOCKED_PHRASE -> "Запрещённая фраза";
             case REPEATED_INVITATION -> "Повторные приглашения";
             case NEW_PLAYER_DELAY -> "Ограничение новичка";
+            case NONE -> "Без причины";
         };
     }
 
