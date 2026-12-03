@@ -4,6 +4,7 @@ package ru.legendmine.antipiar.player;
 public record PlayerSnapshot(
         String name,
         boolean bypassAll,
-        boolean bypassDelay
+        boolean bypassDelay,
+        boolean receiveAlerts
 ) {
 }

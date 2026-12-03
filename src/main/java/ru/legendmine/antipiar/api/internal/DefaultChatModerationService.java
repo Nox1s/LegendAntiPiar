@@ -3,15 +3,18 @@ package ru.legendmine.antipiar.api.internal;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import ru.legendmine.antipiar.LegendAntiPiarPlugin;
+import ru.legendmine.antipiar.alert.AlertDispatcher;
+import ru.legendmine.antipiar.alert.AlertPayload;
+import ru.legendmine.antipiar.alert.AlertPayload.ModerationSource;
 import ru.legendmine.antipiar.api.ChatModerationService;
 import ru.legendmine.antipiar.api.ModerationReason;
 import ru.legendmine.antipiar.api.ModerationResult;
+import ru.legendmine.antipiar.censor.CensorFilter;
+import ru.legendmine.antipiar.censor.CensorPreferenceStore;
 import ru.legendmine.antipiar.chat.AdvertisementDetector;
 import ru.legendmine.antipiar.chat.DetectionReason;
 import ru.legendmine.antipiar.chat.MessageNormalizer;
 import ru.legendmine.antipiar.chat.RepeatedInvitationTracker;
-import ru.legendmine.antipiar.censor.CensorFilter;
-import ru.legendmine.antipiar.censor.CensorPreferenceStore;
 import ru.legendmine.antipiar.config.PluginSettings;
 import ru.legendmine.antipiar.language.LanguageManager;
 import ru.legendmine.antipiar.metrics.PluginStatistics;
@@ -19,13 +22,14 @@ import ru.legendmine.antipiar.player.PlayerSnapshot;
 import ru.legendmine.antipiar.player.PlayerStateCache;
 import ru.legendmine.antipiar.storage.AsyncSqliteStorage;
 
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Единый потокобезопасный движок для встроенных событий и внешних чат-плагинов. */
+/** Единый потокобезопасный движок для встроенных событий, личных сообщений и внешних чат-плагинов. */
 public final class DefaultChatModerationService implements ChatModerationService {
 
     private static final long NOTIFICATION_COOLDOWN_NANOS = 1_000_000_000L;
@@ -41,6 +45,7 @@ public final class DefaultChatModerationService implements ChatModerationService
     private final LanguageManager language;
     private final CensorPreferenceStore censorPreferences;
     private final CensorFilter censorFilter;
+    private final AlertDispatcher alertDispatcher;
     private final ConcurrentMap<UUID, AtomicLong> notificationTimes = new ConcurrentHashMap<>();
 
     public DefaultChatModerationService(LegendAntiPiarPlugin plugin,
@@ -53,7 +58,8 @@ public final class DefaultChatModerationService implements ChatModerationService
                                         PluginStatistics statistics,
                                         LanguageManager language,
                                         CensorPreferenceStore censorPreferences,
-                                        CensorFilter censorFilter) {
+                                        CensorFilter censorFilter,
+                                        AlertDispatcher alertDispatcher) {
         this.plugin = plugin;
         this.settings = settings;
         this.playerStateCache = playerStateCache;
@@ -65,10 +71,23 @@ public final class DefaultChatModerationService implements ChatModerationService
         this.language = language;
         this.censorPreferences = censorPreferences;
         this.censorFilter = censorFilter;
+        this.alertDispatcher = alertDispatcher;
     }
 
     @Override
     public ModerationResult moderate(UUID senderId, String senderName, String plainMessage) {
+        return moderateInternal(senderId, senderName, plainMessage, ModerationSource.PUBLIC_CHAT);
+    }
+
+    /** Единая точка проверки личных сообщений с сохранением инцидентов и рассылкой алертов. */
+    public ModerationResult moderatePrivateMessage(UUID senderId, String senderName, String plainMessage) {
+        return moderateInternal(senderId, senderName, plainMessage, ModerationSource.PRIVATE_MESSAGE);
+    }
+
+    private ModerationResult moderateInternal(UUID senderId,
+                                              String senderName,
+                                              String plainMessage,
+                                              ModerationSource source) {
         if (senderId == null || plainMessage == null) {
             return ModerationResult.pass();
         }
@@ -86,7 +105,7 @@ public final class DefaultChatModerationService implements ChatModerationService
             boolean bypassDelay = snapshot != null && snapshot.bypassDelay();
             if (!bypassAll && !bypassDelay
                     && playerStateCache.isNewPlayerRestricted(senderId, System.currentTimeMillis())) {
-                return block(senderId, safeName, "NEW_PLAYER_DELAY", null,
+                return block(senderId, safeName, source, "NEW_PLAYER_DELAY", plainMessage,
                         ModerationReason.NEW_PLAYER_DELAY, "chat.new-player-delay");
             }
 
@@ -97,12 +116,12 @@ public final class DefaultChatModerationService implements ChatModerationService
                     || !currentSettings.blockedPhrases().isEmpty());
 
             if (bypassAll) {
-                if (currentSettings.saveMessageHistory()) {
+                if (source == ModerationSource.PUBLIC_CHAT && currentSettings.saveMessageHistory()) {
                     storage.submitHistory(senderId, safeName, plainMessage);
                 }
                 return ModerationResult.pass();
             }
-            if (!shouldDetect && !currentSettings.saveMessageHistory()) {
+            if (!shouldDetect && (source != ModerationSource.PUBLIC_CHAT || !currentSettings.saveMessageHistory())) {
                 return ModerationResult.pass();
             }
 
@@ -129,19 +148,18 @@ public final class DefaultChatModerationService implements ChatModerationService
             }
 
             if (detection == null) {
-                if (currentSettings.saveMessageHistory()) {
+                if (source == ModerationSource.PUBLIC_CHAT && currentSettings.saveMessageHistory()) {
                     storage.submitHistory(senderId, safeName, plainMessage);
                 }
                 return ModerationResult.pass();
             }
 
-            return block(senderId, safeName, detection.name(),
-                    currentSettings.saveIncidentSamples() ? limit(plainMessage, 160) : null,
+            return block(senderId, safeName, source, detection.name(), plainMessage,
                     toApiReason(detection), languageKey(detection));
         } catch (RuntimeException exception) {
-            // Fail-open: ошибка фильтра не должна ломать сторонний чат-плагин.
+            // Fail-open: ошибка фильтра не должна ломать чат или команды личных сообщений.
             statistics.handlerError();
-            plugin.getLogger().fine("Ошибка API модерации обработана без блокировки чата: "
+            plugin.getLogger().fine("Ошибка модерации обработана без блокировки чата: "
                     + exception.getClass().getSimpleName());
             return ModerationResult.pass();
         } finally {
@@ -187,15 +205,27 @@ public final class DefaultChatModerationService implements ChatModerationService
 
     private ModerationResult block(UUID senderId,
                                    String senderName,
+                                   ModerationSource source,
                                    String reason,
-                                   String sample,
+                                   String rawMessage,
                                    ModerationReason apiReason,
                                    String languageKey) {
         statistics.messageBlocked();
+        String sample = apiReason != ModerationReason.NEW_PLAYER_DELAY && settings.get().saveIncidentSamples()
+                ? limit(rawMessage, 160)
+                : null;
         storage.submitIncident(senderId, senderName, reason, sample);
         if (tryAcquireNotification(senderId)) {
             notifyPlayer(senderId, language.get(languageKey));
         }
+        alertDispatcher.dispatch(new AlertPayload(
+                senderId,
+                senderName,
+                source,
+                apiReason,
+                rawMessage,
+                Instant.now()
+        ));
         return ModerationResult.blocked(apiReason);
     }
 
