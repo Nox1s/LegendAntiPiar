@@ -66,6 +66,30 @@ detection:
   # Словари приглашений и контекста находятся отдельно в rules.yml.
   # Это позволяет обновлять правила без изменения основных параметров фильтра.
 
+# Оповещения администрации о срабатываниях фильтра.
+alerts:
+  # Пауза между повторными уведомлениями об одном и том же нарушителе (секунды, 0..300).
+  cooldown-seconds: 3
+
+  # Не отправлять оповещения при срабатывании задержки новичка (new-player-delay-seconds).
+  ignore-new-player-delay: true
+
+  in-game:
+    enabled: true
+    # Право, необходимое онлайн-админу для получения уведомлений в чате.
+    permission: "legendantipiar.alerts"
+    # Звук при получении оповещения (пустая строка отключает).
+    sound: "BLOCK_NOTE_BLOCK_BELL"
+
+  discord:
+    enabled: false
+    # URL вебхука Discord (https://discord.com/api/webhooks/...).
+    webhook-url: ""
+    username: "LegendAntiPiar"
+    avatar-url: ""
+    # Таймаут HTTP-запроса в миллисекундах (1000..10000).
+    timeout-millis: 5000
+
 storage:
   # Запись всех обычных сообщений в SQLite отключена по умолчанию.
   save-message-history: false

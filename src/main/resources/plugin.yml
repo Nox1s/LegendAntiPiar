@@ -15,7 +15,7 @@ libraries:
 commands:
   lap:
     description: Управление LegendAntiPiar.
-    usage: /lap <reload|refresh|stats>
+    usage: /lap <reload|refresh|stats|alerts>
     aliases: [legendantipiar]
   cenzyr:
     description: Включить или выключить персональную цензуру мата и оскорблений.
@@ -24,6 +24,9 @@ commands:
 permissions:
   legendantipiar.admin:
     description: Управление LegendAntiPiar.
+    default: op
+  legendantipiar.alerts:
+    description: Получение оповещений о возможном риске пиара.
     default: op
   legendantipiar.bypass:
     description: Полный обход проверок LegendAntiPiar.

@@ -8,8 +8,9 @@ import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import ru.legendmine.antipiar.LegendAntiPiarPlugin;
-import ru.legendmine.antipiar.chat.RepeatedInvitationTracker;
+import ru.legendmine.antipiar.alert.AlertPreferenceStore;
 import ru.legendmine.antipiar.censor.CensorPreferenceStore;
+import ru.legendmine.antipiar.chat.RepeatedInvitationTracker;
 
 public final class PlayerLifecycleListener implements Listener {
 
@@ -17,28 +18,35 @@ public final class PlayerLifecycleListener implements Listener {
     private final PlayerStateCache cache;
     private final RepeatedInvitationTracker invitationTracker;
     private final CensorPreferenceStore censorPreferences;
+    private final AlertPreferenceStore alertPreferences;
 
     public PlayerLifecycleListener(LegendAntiPiarPlugin plugin,
                                    PlayerStateCache cache,
                                    RepeatedInvitationTracker invitationTracker,
-                                   CensorPreferenceStore censorPreferences) {
+                                   CensorPreferenceStore censorPreferences,
+                                   AlertPreferenceStore alertPreferences) {
         this.plugin = plugin;
         this.cache = cache;
         this.invitationTracker = invitationTracker;
         this.censorPreferences = censorPreferences;
+        this.alertPreferences = alertPreferences;
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
-        cache.onJoin(event.getPlayer(), plugin.settings());
-        censorPreferences.load(event.getPlayer());
+        Player player = event.getPlayer();
+        cache.onJoin(player, plugin.settings());
+        censorPreferences.load(player);
+        alertPreferences.load(player);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
-        cache.onQuit(event.getPlayer().getUniqueId());
-        invitationTracker.reset(event.getPlayer().getUniqueId());
-        censorPreferences.unload(event.getPlayer().getUniqueId());
+        var playerId = event.getPlayer().getUniqueId();
+        cache.onQuit(playerId);
+        invitationTracker.reset(playerId);
+        censorPreferences.unload(playerId);
+        alertPreferences.unload(playerId);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

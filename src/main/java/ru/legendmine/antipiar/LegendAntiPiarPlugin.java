@@ -5,14 +5,16 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import ru.legendmine.antipiar.alert.AlertDispatcher;
+import ru.legendmine.antipiar.alert.AlertPreferenceStore;
 import ru.legendmine.antipiar.api.ChatModerationService;
 import ru.legendmine.antipiar.api.internal.DefaultChatModerationService;
+import ru.legendmine.antipiar.censor.CensorFilter;
+import ru.legendmine.antipiar.censor.CensorPreferenceStore;
 import ru.legendmine.antipiar.chat.AdvertisementDetector;
 import ru.legendmine.antipiar.chat.ChatListener;
 import ru.legendmine.antipiar.chat.MessageNormalizer;
 import ru.legendmine.antipiar.chat.PrivateMessageListener;
-import ru.legendmine.antipiar.censor.CensorFilter;
-import ru.legendmine.antipiar.censor.CensorPreferenceStore;
 import ru.legendmine.antipiar.chat.RepeatedInvitationTracker;
 import ru.legendmine.antipiar.command.AntiPiarCommand;
 import ru.legendmine.antipiar.command.CensorshipCommand;
@@ -46,6 +48,8 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
     private RepeatedInvitationTracker invitationTracker;
     private CensorFilter censorFilter;
     private CensorPreferenceStore censorPreferences;
+    private AlertPreferenceStore alertPreferences;
+    private AlertDispatcher alertDispatcher;
     private BukkitTask cleanupTask;
 
     @Override
@@ -59,6 +63,7 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
         censorFilter = new CensorFilter();
         censorFilter.configure(settings().censorWords(), settings().censorReplacement());
         censorPreferences = new CensorPreferenceStore(this);
+        alertPreferences = new AlertPreferenceStore(this);
         invitationTracker = new RepeatedInvitationTracker(
                 settings().repeatedInvitationThreshold(), settings().repeatedInvitationWindowMillis()
         );
@@ -68,8 +73,13 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
         );
         storage.start();
 
+        alertDispatcher = new AlertDispatcher(
+                this, settings, playerStateCache, alertPreferences, language
+        );
+
         getServer().getPluginManager().registerEvents(
-                new PlayerLifecycleListener(this, playerStateCache, invitationTracker, censorPreferences), this
+                new PlayerLifecycleListener(this, playerStateCache, invitationTracker, censorPreferences, alertPreferences),
+                this
         );
         AdvertisementDetector advertisementDetector = new AdvertisementDetector();
         MessageNormalizer messageNormalizer = new MessageNormalizer();
@@ -84,7 +94,8 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
                 statistics,
                 language,
                 censorPreferences,
-                censorFilter
+                censorFilter,
+                alertDispatcher
         );
         getServer().getServicesManager().register(
                 ChatModerationService.class, moderationService, this, ServicePriority.Normal
@@ -92,13 +103,14 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
         chatListener = new ChatListener(moderationService);
         getServer().getPluginManager().registerEvents(chatListener, this);
         getServer().getPluginManager().registerEvents(
-                new PrivateMessageListener(this, settings, advertisementDetector, messageNormalizer), this
+                new PrivateMessageListener(settings, moderationService), this
         );
 
         // Поддерживает случаи загрузки плагина при уже подключённых игроках (PlugMan и аналоги).
         for (Player player : getServer().getOnlinePlayers()) {
             playerStateCache.onJoin(player, settings());
             censorPreferences.load(player);
+            alertPreferences.load(player);
         }
 
         AntiPiarCommand command = new AntiPiarCommand(this);
@@ -122,6 +134,9 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
                     if (moderationService != null) {
                         moderationService.cleanupNotificationCache();
                     }
+                    if (alertDispatcher != null) {
+                        alertDispatcher.cleanup();
+                    }
                 }, 1_200L, 1_200L
         );
 
@@ -139,6 +154,14 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
         if (censorPreferences != null) {
             censorPreferences.clear();
             censorPreferences = null;
+        }
+        if (alertPreferences != null) {
+            alertPreferences.clear();
+            alertPreferences = null;
+        }
+        if (alertDispatcher != null) {
+            alertDispatcher.close();
+            alertDispatcher = null;
         }
         if (invitationTracker != null) {
             invitationTracker.clear();
@@ -268,6 +291,10 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
 
     public CensorPreferenceStore censorPreferences() {
         return censorPreferences;
+    }
+
+    public AlertPreferenceStore alertPreferences() {
+        return alertPreferences;
     }
 
     public void reloadPluginSettings() {

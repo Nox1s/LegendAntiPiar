@@ -41,10 +41,13 @@ chat:
 
 admin:
   no-permission: '<#FB7185>✕ У вас недостаточно прав для этой команды.</#FB7185>'
-  usage: '<gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>›</dark_gray> <white>/lap <aqua>reload</aqua><dark_gray> · </dark_gray><aqua>refresh</aqua><dark_gray> · </dark_gray><aqua>stats</aqua></white>'
+  usage: '<gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>›</dark_gray> <white>/lap <aqua>reload</aqua><dark_gray> · </dark_gray><aqua>refresh</aqua><dark_gray> · </dark_gray><aqua>stats</aqua><dark_gray> · </dark_gray><aqua>alerts</aqua></white>'
   reloaded: '<gradient:#34D399:#22D3EE><bold>✓ ПРАВИЛА ПЕРЕЗАГРУЖЕНЫ</bold></gradient> <dark_gray>·</dark_gray> <gray>Настройки, словари и оформление перезагружены.</gray>'
   refreshed: '<gradient:#34D399:#22D3EE><bold>✓ КЭШ ИГРОКОВ ОБНОВЛЁН</bold></gradient> <dark_gray>·</dark_gray> <gray>Кэш прав игроков обновлён.</gray>'
   unknown-subcommand: '<#FB7185>✕ Неизвестная подкоманда. Используйте <white>/lap</white>.</#FB7185>'
+  alerts-enabled: '<gradient:#34D399:#22D3EE><bold>✓ ОПОВЕЩЕНИЯ ВКЛЮЧЕНЫ</bold></gradient> <dark_gray>·</dark_gray> <gray>Вы снова получаете уведомления о риске пиара.</gray>'
+  alerts-disabled: '<#FBBF24><bold>⏸ ОПОВЕЩЕНИЯ ОТКЛЮЧЕНЫ</bold></#FBBF24> <dark_gray>·</dark_gray> <gray>Уведомления о риске пиара временно скрыты для вас.</gray>'
+  alerts-player-only: '<#FB7185>✕ Переключать персональные оповещения может только игрок.</#FB7185>'
   stats-header: '<dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <white>МОНИТОРИНГ</white>'
   stats-checked: '<dark_gray>│</dark_gray> <gray>Проверено сообщений</gray> <white>%checked%</white>'
   stats-blocked: '<dark_gray>│</dark_gray> <gray>Заблокировано сообщений</gray> <#FB7185>%blocked%</#FB7185>'
@@ -57,9 +60,19 @@ admin:
   stats-history-queue: '<dark_gray>│</dark_gray> <gray>Очередь истории</gray> <white>%history_queue%</white>'
   stats-dropped: '<dark_gray>╰─</dark_gray> <gray>Пропущено фоновых записей</gray> <#FBBF24>%dropped%</#FBBF24>'
 
+alerts:
+  in-game: |
+    <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FB7185><bold>РИСК ПИАРА</bold></#FB7185> <dark_gray>[</dark_gray><white><channel></white><dark_gray>]</dark_gray>
+    <dark_gray>│</dark_gray> <gray>Игрок:</gray> <white><bold><player></bold></white> <dark_gray>·</dark_gray> <gray>Причина:</gray> <#FBBF24><reason></#FBBF24>
+    <dark_gray>│</dark_gray> <gray>Текст:</gray> <hover:show_text:'<gray>Полное сообщение:</gray><newline><white><full_message></white>'><#E2E8F0><sample></#E2E8F0></hover>
+    <dark_gray>╰─</dark_gray> <click:suggest_command:'/mute <player> 30m Реклама / Пиар'><#22D3EE>[Наказать]</#22D3EE></click> <dark_gray>·</dark_gray> <click:run_command:'/tp <player>'><#A78BFA>[Телепорт]</#A78BFA></click>
 
 censor:
-  enabled: "<green>✓ Персональная цензура включена.</green> <gray>Маты и оскорбления скрываются только у вас.</gray>"
-  disabled: "<yellow>Персональная цензура выключена.</yellow> <gray>Сообщения снова отображаются без изменений.</gray>"
-  disabled-by-server: "<red>Персональная цензура отключена администрацией сервера.</red>"
-  player-only: "<red>Эту команду может использовать только игрок.</red>"
+  enabled: |
+    <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#34D399><bold>ЦЕНЗУРА ВКЛЮЧЕНА</bold></#34D399>
+    <dark_gray>╰─</dark_gray> <gray>Нецензурная лексика скрывается только для вас.</gray> <dark_gray>✦</dark_gray>
+  disabled: |
+    <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FBBF24><bold>ЦЕНЗУРА ВЫКЛЮЧЕНА</bold></#FBBF24>
+    <dark_gray>╰─</dark_gray> <gray>Сообщения снова отображаются без маскировки.</gray> <dark_gray>✦</dark_gray>
+  disabled-by-server: '<#FB7185>✕ Персональная цензура отключена администрацией сервера.</#FB7185>'
+  player-only: '<#FB7185>✕ Эту команду может использовать только игрок.</#FB7185>'

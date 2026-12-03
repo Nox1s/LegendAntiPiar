@@ -2,6 +2,8 @@ package ru.legendmine.antipiar.language;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -30,8 +32,10 @@ public final class LanguageManager {
             "chat.blocked-invitation", "chat.blocked-phrase", "chat.blocked-repeated-invitation",
             "chat.new-player-delay",
             "censor.enabled", "censor.disabled", "censor.disabled-by-server", "censor.player-only",
+            "alerts.in-game",
             "admin.no-permission", "admin.usage", "admin.reloaded", "admin.refreshed",
-            "admin.unknown-subcommand", "admin.stats-header", "admin.stats-checked",
+            "admin.unknown-subcommand", "admin.alerts-enabled", "admin.alerts-disabled", "admin.alerts-player-only",
+            "admin.stats-header", "admin.stats-checked",
             "admin.stats-blocked", "admin.stats-average", "admin.stats-maximum",
             "admin.stats-p50", "admin.stats-p95", "admin.stats-p99",
             "admin.stats-incident-queue", "admin.stats-history-queue", "admin.stats-dropped"
@@ -58,7 +62,7 @@ public final class LanguageManager {
 
     private final JavaPlugin plugin;
     private final AtomicReference<LanguageSnapshot> current = new AtomicReference<>(
-            new LanguageSnapshot(Component.empty(), Map.of())
+            new LanguageSnapshot(Component.empty(), Map.of(), Map.of())
     );
 
     public LanguageManager(JavaPlugin plugin) {
@@ -86,39 +90,48 @@ public final class LanguageManager {
         add(templates, yaml, "chat.blocked-repeated-invitation", defaultMessage("Слишком много приглашений подряд."));
         add(templates, yaml, "chat.new-player-delay", defaultMessage("Чат временно недоступен для нового игрока."));
         add(templates, yaml, "censor.enabled",
-                "<green>✓ Персональная цензура включена.</green> <gray>Маты и оскорбления скрываются только у вас.</gray>");
+                "<dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#34D399><bold>ЦЕНЗУРА ВКЛЮЧЕНА</bold></#34D399>\n"
+                        + "<dark_gray>╰─</dark_gray> <gray>Нецензурная лексика скрывается только для вас.</gray> <dark_gray>✦</dark_gray>");
         add(templates, yaml, "censor.disabled",
-                "<yellow>Персональная цензура выключена.</yellow> <gray>Сообщения снова отображаются без изменений.</gray>");
-        add(templates, yaml, "censor.disabled-by-server", "<red>Персональная цензура отключена администрацией сервера.</red>");
-        add(templates, yaml, "censor.player-only", "<red>Эту команду может использовать только игрок.</red>");
-        add(templates, yaml, "admin.no-permission", "<red>У вас недостаточно прав для этой команды.</red>");
-        add(templates, yaml, "admin.usage", "<gray>Использование:</gray> <white>/lap <reset><aqua>reload</aqua><gray>|</gray><aqua>refresh</aqua><gray>|</gray><aqua>stats</aqua></white>");
-        add(templates, yaml, "admin.reloaded", "<green>✓ Конфигурация и язык успешно перезагружены.</green>");
-        add(templates, yaml, "admin.refreshed", "<green>✓ Кэш игроков обновлён.</green>");
-        add(templates, yaml, "admin.unknown-subcommand", "<red>Неизвестная подкоманда. Используйте <white>/lap</white>.</red>");
-        add(templates, yaml, "admin.stats-header", "<gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>•</dark_gray> <white>СТАТИСТИКА</white>");
-        add(templates, yaml, "admin.stats-checked", "<dark_gray>▸</dark_gray> <gray>Проверено:</gray> <white>%checked%</white>");
-        add(templates, yaml, "admin.stats-blocked", "<dark_gray>▸</dark_gray> <gray>Заблокировано:</gray> <#FB7185>%blocked%</#FB7185>");
-        add(templates, yaml, "admin.stats-average", "<dark_gray>▸</dark_gray> <gray>Среднее время обработки:</gray> <#22D3EE>%average% мс</#22D3EE>");
-        add(templates, yaml, "admin.stats-maximum", "<dark_gray>▸</dark_gray> <gray>Максимальное время:</gray> <white>%maximum% мс</white>");
-        add(templates, yaml, "admin.stats-p50", "<dark_gray>▸</dark_gray> <gray>p50:</gray> <#22D3EE>%p50% мс</#22D3EE>");
-        add(templates, yaml, "admin.stats-p95", "<dark_gray>▸</dark_gray> <gray>p95:</gray> <#22D3EE>%p95% мс</#22D3EE>");
-        add(templates, yaml, "admin.stats-p99", "<dark_gray>▸</dark_gray> <gray>p99:</gray> <#22D3EE>%p99% мс</#22D3EE>");
-        add(templates, yaml, "admin.stats-incident-queue", "<dark_gray>▸</dark_gray> <gray>Очередь инцидентов:</gray> <white>%incident_queue%</white>");
-        add(templates, yaml, "admin.stats-history-queue", "<dark_gray>▸</dark_gray> <gray>Очередь истории:</gray> <white>%history_queue%</white>");
-        add(templates, yaml, "admin.stats-dropped", "<dark_gray>▸</dark_gray> <gray>Потеряно фоновых записей:</gray> <#FBBF24>%dropped%</#FBBF24>");
+                "<dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FBBF24><bold>ЦЕНЗУРА ВЫКЛЮЧЕНА</bold></#FBBF24>\n"
+                        + "<dark_gray>╰─</dark_gray> <gray>Сообщения снова отображаются без маскировки.</gray> <dark_gray>✦</dark_gray>");
+        add(templates, yaml, "censor.disabled-by-server", "<#FB7185>✕ Персональная цензура отключена администрацией сервера.</#FB7185>");
+        add(templates, yaml, "censor.player-only", "<#FB7185>✕ Эту команду может использовать только игрок.</#FB7185>");
+        add(templates, yaml, "alerts.in-game",
+                "<dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FB7185><bold>РИСК ПИАРА</bold></#FB7185> <dark_gray>[</dark_gray><white><channel></white><dark_gray>]</dark_gray>\n"
+                        + "<dark_gray>│</dark_gray> <gray>Игрок:</gray> <white><bold><player></bold></white> <dark_gray>·</dark_gray> <gray>Причина:</gray> <#FBBF24><reason></#FBBF24>\n"
+                        + "<dark_gray>│</dark_gray> <gray>Текст:</gray> <hover:show_text:'<gray>Полное сообщение:</gray><newline><white><full_message></white>'><#E2E8F0><sample></#E2E8F0></hover>\n"
+                        + "<dark_gray>╰─</dark_gray> <click:suggest_command:'/mute <player> 30m Реклама / Пиар'><#22D3EE>[Наказать]</#22D3EE></click> <dark_gray>·</dark_gray> <click:run_command:'/tp <player>'><#A78BFA>[Телепорт]</#A78BFA></click>");
+        add(templates, yaml, "admin.no-permission", "<#FB7185>✕ У вас недостаточно прав для этой команды.</#FB7185>");
+        add(templates, yaml, "admin.usage", "<gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>›</dark_gray> <white>/lap <aqua>reload</aqua><dark_gray> · </dark_gray><aqua>refresh</aqua><dark_gray> · </dark_gray><aqua>stats</aqua><dark_gray> · </dark_gray><aqua>alerts</aqua></white>");
+        add(templates, yaml, "admin.reloaded", "<gradient:#34D399:#22D3EE><bold>✓ ПРАВИЛА ПЕРЕЗАГРУЖЕНЫ</bold></gradient> <dark_gray>·</dark_gray> <gray>Настройки, словари и оформление перезагружены.</gray>");
+        add(templates, yaml, "admin.refreshed", "<gradient:#34D399:#22D3EE><bold>✓ КЭШ ИГРОКОВ ОБНОВЛЁН</bold></gradient> <dark_gray>·</dark_gray> <gray>Кэш прав игроков обновлён.</gray>");
+        add(templates, yaml, "admin.unknown-subcommand", "<#FB7185>✕ Неизвестная подкоманда. Используйте <white>/lap</white>.</#FB7185>");
+        add(templates, yaml, "admin.alerts-enabled", "<gradient:#34D399:#22D3EE><bold>✓ ОПОВЕЩЕНИЯ ВКЛЮЧЕНЫ</bold></gradient> <dark_gray>·</dark_gray> <gray>Вы снова получаете уведомления о риске пиара.</gray>");
+        add(templates, yaml, "admin.alerts-disabled", "<#FBBF24><bold>⏸ ОПОВЕЩЕНИЯ ОТКЛЮЧЕНЫ</bold></#FBBF24> <dark_gray>·</dark_gray> <gray>Уведомления о риске пиара временно скрыты для вас.</gray>");
+        add(templates, yaml, "admin.alerts-player-only", "<#FB7185>✕ Переключать персональные оповещения может только игрок.</#FB7185>");
+        add(templates, yaml, "admin.stats-header", "<dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>ЗАЩИТА LEGEND</bold></gradient> <dark_gray>·</dark_gray> <white>МОНИТОРИНГ</white>");
+        add(templates, yaml, "admin.stats-checked", "<dark_gray>│</dark_gray> <gray>Проверено сообщений</gray> <white>%checked%</white>");
+        add(templates, yaml, "admin.stats-blocked", "<dark_gray>│</dark_gray> <gray>Заблокировано сообщений</gray> <#FB7185>%blocked%</#FB7185>");
+        add(templates, yaml, "admin.stats-average", "<dark_gray>│</dark_gray> <gray>Быстрая проверка · среднее</gray> <#22D3EE>%average% мс</#22D3EE>");
+        add(templates, yaml, "admin.stats-maximum", "<dark_gray>│</dark_gray> <gray>Быстрая проверка · максимум</gray> <white>%maximum% мс</white>");
+        add(templates, yaml, "admin.stats-p50", "<dark_gray>│</dark_gray> <gray>Задержка · p50</gray> <#22D3EE>%p50% мс</#22D3EE>");
+        add(templates, yaml, "admin.stats-p95", "<dark_gray>│</dark_gray> <gray>Задержка · p95</gray> <#22D3EE>%p95% мс</#22D3EE>");
+        add(templates, yaml, "admin.stats-p99", "<dark_gray>│</dark_gray> <gray>Задержка · p99</gray> <#22D3EE>%p99% мс</#22D3EE>");
+        add(templates, yaml, "admin.stats-incident-queue", "<dark_gray>│</dark_gray> <gray>Очередь инцидентов</gray> <white>%incident_queue%</white>");
+        add(templates, yaml, "admin.stats-history-queue", "<dark_gray>│</dark_gray> <gray>Очередь истории</gray> <white>%history_queue%</white>");
+        add(templates, yaml, "admin.stats-dropped", "<dark_gray>╰─</dark_gray> <gray>Пропущено фоновых записей</gray> <#FBBF24>%dropped%</#FBBF24>");
 
         Map<String, Component> components = new LinkedHashMap<>();
         templates.forEach((key, template) -> components.put(key, deserialize(template)));
-        current.set(new LanguageSnapshot(prefix, Map.copyOf(components)));
+        current.set(new LanguageSnapshot(prefix, Map.copyOf(components), Map.copyOf(templates)));
     }
 
     /** Компоненты уже разобраны заранее; этот метод безопасно вызывать из async chat-thread. */
     public Component get(String key) {
         LanguageSnapshot snapshot = current.get();
         Component message = snapshot.components().getOrDefault(key, Component.text(key));
-        return key.startsWith("chat.") || key.startsWith("admin.stats-")
-                ? message : snapshot.prefix().append(message);
+        return shouldOmitPrefix(key) ? message : snapshot.prefix().append(message);
     }
 
     public Component getReplacing(String key, Map<String, String> replacements) {
@@ -130,8 +143,35 @@ public final class LanguageManager {
                     .replacement(Component.text(replacement.getValue() == null ? "" : replacement.getValue()))
                     .build());
         }
-        return key.startsWith("chat.") || key.startsWith("admin.stats-")
-                ? message : snapshot.prefix().append(message);
+        return shouldOmitPrefix(key) ? message : snapshot.prefix().append(message);
+    }
+
+    /** Безопасный рендер MiniMessage-шаблона с Placeholder.unparsed (включая HoverEvent и ClickEvent). */
+    public Component renderTemplate(String key, Map<String, String> placeholders) {
+        LanguageSnapshot snapshot = current.get();
+        String template = snapshot.templates().get(key);
+        if (template == null) {
+            return Component.text(key);
+        }
+        TagResolver.Builder resolver = TagResolver.builder();
+        for (Map.Entry<String, String> entry : placeholders.entrySet()) {
+            String value = entry.getValue() == null ? "" : entry.getValue();
+            resolver.resolver(Placeholder.unparsed(entry.getKey(), value));
+        }
+        try {
+            return MINI_MESSAGE.deserialize(template, resolver.build());
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(Level.WARNING, "Не удалось разобрать шаблон MiniMessage: " + key, exception);
+            return Component.text(template);
+        }
+    }
+
+    private static boolean shouldOmitPrefix(String key) {
+        return key.startsWith("chat.")
+                || key.startsWith("alerts.")
+                || key.startsWith("admin.stats-")
+                || key.equals("censor.enabled")
+                || key.equals("censor.disabled");
     }
 
     /** Добавляет новые ключи и обновляет только неизменённые встроенные тексты предыдущей версии. */
@@ -210,7 +250,8 @@ public final class LanguageManager {
 
     private record LanguageSnapshot(
             Component prefix,
-            Map<String, Component> components
+            Map<String, Component> components,
+            Map<String, String> templates
     ) {
     }
 }

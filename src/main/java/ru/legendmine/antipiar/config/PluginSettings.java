@@ -1,8 +1,12 @@
 package ru.legendmine.antipiar.config;
 
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.Sound;
 import org.bukkit.configuration.file.FileConfiguration;
 
 import java.net.IDN;
+import java.net.URI;
 import java.text.Normalizer;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,6 +18,7 @@ public record PluginSettings(
         long newPlayerDelayMillis,
         String bypassPermission,
         String bypassDelayPermission,
+        String alertsPermission,
         boolean blockIpAddresses,
         boolean blockLinks,
         boolean blockAdvertisementInvitations,
@@ -30,6 +35,15 @@ public record PluginSettings(
         Set<String> invitationTerms,
         Set<String> serverContextTerms,
         Set<String> blockedPhrases,
+        long alertCooldownMillis,
+        boolean ignoreNewPlayerDelayAlerts,
+        boolean inGameAlertEnabled,
+        Sound inGameAlertSound,
+        boolean discordAlertEnabled,
+        URI discordWebhookUri,
+        String discordUsername,
+        String discordAvatarUrl,
+        int discordTimeoutMillis,
         boolean saveMessageHistory,
         boolean saveIncidentSamples,
         int retentionDays
@@ -72,6 +86,8 @@ public record PluginSettings(
         privateMessageCommandsWithoutTarget = Set.copyOf(privateMessageCommandsWithoutTarget);
         censorWords = Set.copyOf(censorWords);
         censorReplacement = censorReplacement == null || censorReplacement.isEmpty() ? "***" : censorReplacement;
+        discordUsername = discordUsername == null ? "" : discordUsername.trim();
+        discordAvatarUrl = discordAvatarUrl == null ? "" : discordAvatarUrl.trim();
     }
 
     public static PluginSettings from(FileConfiguration config, FileConfiguration rules) {
@@ -80,6 +96,7 @@ public record PluginSettings(
         String bypassDelayPermission = config.getString(
                 "chat.bypass-delay-permission", "legendantipiar.bypass.delay"
         );
+        String alertsPermission = config.getString("alerts.in-game.permission", "legendantipiar.alerts");
 
         Set<String> allowedHosts = new LinkedHashSet<>();
         for (String configuredHost : config.getStringList("detection.allowed-hosts")) {
@@ -110,11 +127,15 @@ public record PluginSettings(
                 Set.of("r", "reply", "respond")
         );
         String censorReplacement = config.getString("censor.replacement", "***");
+        long alertCooldownSeconds = clamp(config.getLong("alerts.cooldown-seconds", 3L), 0L, 300L);
+        Sound alertSound = parseSound(config.getString("alerts.in-game.sound", "BLOCK_NOTE_BLOCK_BELL"));
+        URI webhookUri = parseWebhookUri(config.getString("alerts.discord.webhook-url", ""));
 
         return new PluginSettings(
                 delaySeconds * 1_000L,
                 validPermission(bypassPermission, "legendantipiar.bypass"),
                 validPermission(bypassDelayPermission, "legendantipiar.bypass.delay"),
+                validPermission(alertsPermission, "legendantipiar.alerts"),
                 config.getBoolean("detection.block-ip-addresses", true),
                 config.getBoolean("detection.block-links", true),
                 config.getBoolean("detection.block-advertisement-invitations", true),
@@ -131,12 +152,58 @@ public record PluginSettings(
                 invitationTerms,
                 serverContextTerms,
                 blockedPhrases,
+                alertCooldownSeconds * 1_000L,
+                config.getBoolean("alerts.ignore-new-player-delay", true),
+                config.getBoolean("alerts.in-game.enabled", true),
+                alertSound,
+                config.getBoolean("alerts.discord.enabled", false) && webhookUri != null,
+                webhookUri,
+                config.getString("alerts.discord.username", "LegendAntiPiar"),
+                config.getString("alerts.discord.avatar-url", ""),
+                (int) clamp(config.getLong("alerts.discord.timeout-millis", 5_000L), 1_000L, 10_000L),
                 config.getBoolean("storage.save-message-history", false),
                 config.getBoolean("storage.save-incident-samples", false),
                 (int) clamp(config.getLong("storage.retention-days", 30L), 1L, 3_650L)
         );
     }
 
+    private static Sound parseSound(String rawSound) {
+        if (rawSound == null || rawSound.isBlank()) {
+            return null;
+        }
+        String trimmed = rawSound.trim();
+        NamespacedKey directKey = NamespacedKey.fromString(trimmed.toLowerCase(Locale.ROOT));
+        if (directKey != null) {
+            Sound byKey = Registry.SOUNDS.get(directKey);
+            if (byKey != null) {
+                return byKey;
+            }
+        }
+        String normalized = trimmed.toLowerCase(Locale.ROOT);
+        for (Sound sound : Registry.SOUNDS) {
+            NamespacedKey key = Registry.SOUNDS.getKey(sound);
+            if (key != null && key.value().replace('.', '_').equals(normalized)) {
+                return sound;
+            }
+        }
+        return null;
+    }
+
+    private static URI parseWebhookUri(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(rawUrl.trim());
+            String scheme = uri.getScheme();
+            if (scheme == null || (!scheme.equalsIgnoreCase("https") && !scheme.equalsIgnoreCase("http"))) {
+                return null;
+            }
+            return uri.getHost() == null ? null : uri;
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
 
     private static Set<String> readCommandNames(FileConfiguration config, String path, Set<String> defaults) {
         List<String> source = config.contains(path) ? config.getStringList(path) : List.copyOf(defaults);

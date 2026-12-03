@@ -3,6 +3,7 @@ package ru.legendmine.antipiar.player;
 import org.bukkit.entity.Player;
 import ru.legendmine.antipiar.config.PluginSettings;
 
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -15,6 +16,7 @@ public final class PlayerStateCache {
 
     private final ConcurrentMap<UUID, PlayerSnapshot> snapshots = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, Long> newPlayerRestrictions = new ConcurrentHashMap<>();
+    private final Set<UUID> alertSubscribers = ConcurrentHashMap.newKeySet();
 
     public void onJoin(Player player, PluginSettings settings) {
         refresh(player, settings);
@@ -47,16 +49,27 @@ public final class PlayerStateCache {
 
     public void refresh(Player player, PluginSettings settings) {
         UUID uuid = player.getUniqueId();
+        boolean receiveAlerts = player.hasPermission(settings.alertsPermission());
         PlayerSnapshot snapshot = new PlayerSnapshot(
                 player.getName(),
                 player.hasPermission(settings.bypassPermission()),
-                player.hasPermission(settings.bypassDelayPermission())
+                player.hasPermission(settings.bypassDelayPermission()),
+                receiveAlerts
         );
         snapshots.put(uuid, snapshot);
+        if (receiveAlerts) {
+            alertSubscribers.add(uuid);
+        } else {
+            alertSubscribers.remove(uuid);
+        }
     }
 
     public PlayerSnapshot getSnapshot(UUID uuid) {
         return snapshots.get(uuid);
+    }
+
+    public Set<UUID> alertSubscribers() {
+        return Set.copyOf(alertSubscribers);
     }
 
     public boolean isNewPlayerRestricted(UUID uuid, long nowMillis) {
@@ -74,6 +87,7 @@ public final class PlayerStateCache {
 
     public void onQuit(UUID uuid) {
         snapshots.remove(uuid);
+        alertSubscribers.remove(uuid);
         // Активное ограничение намеренно остаётся до истечения срока: relog не снимает cooldown.
         isNewPlayerRestricted(uuid, System.currentTimeMillis());
     }
@@ -89,6 +103,7 @@ public final class PlayerStateCache {
 
     public void clear() {
         snapshots.clear();
+        alertSubscribers.clear();
         newPlayerRestrictions.clear();
     }
 }
