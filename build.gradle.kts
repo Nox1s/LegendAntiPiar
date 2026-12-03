@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "ru.legendmine"
-version = "1.3.1-SNAPSHOT"
+version = "1.4.0"
 
 repositories {
     mavenCentral()
