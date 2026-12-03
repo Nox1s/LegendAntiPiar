@@ -44,10 +44,42 @@ public record PluginSettings(
         String discordUsername,
         String discordAvatarUrl,
         int discordTimeoutMillis,
+        DiscordProxySettings discordProxy,
         boolean saveMessageHistory,
         boolean saveIncidentSamples,
         int retentionDays
 ) {
+
+    public record DiscordProxySettings(
+            boolean enabled,
+            ProxyType type,
+            String host,
+            int port,
+            String username,
+            String password
+    ) {
+        public static final DiscordProxySettings DISABLED =
+                new DiscordProxySettings(false, ProxyType.HTTP, "", 0, "", "");
+
+        public DiscordProxySettings {
+            type = type == null ? ProxyType.HTTP : type;
+            host = host == null ? "" : host.trim();
+            username = username == null ? "" : username.trim();
+            password = password == null ? "" : password;
+            if (host.isEmpty() || port < 1 || port > 65_535) {
+                enabled = false;
+            }
+        }
+
+        public boolean hasCredentials() {
+            return !username.isEmpty();
+        }
+
+        public enum ProxyType {
+            HTTP,
+            SOCKS
+        }
+    }
 
     private static final Set<String> DEFAULT_INVITATION_TERMS = Set.of(
             "заходи", "заходите", "заходи к нам", "заходите к нам", "забегай", "забегайте",
@@ -88,6 +120,7 @@ public record PluginSettings(
         censorReplacement = censorReplacement == null || censorReplacement.isEmpty() ? "***" : censorReplacement;
         discordUsername = discordUsername == null ? "" : discordUsername.trim();
         discordAvatarUrl = discordAvatarUrl == null ? "" : discordAvatarUrl.trim();
+        discordProxy = discordProxy == null ? DiscordProxySettings.DISABLED : discordProxy;
     }
 
     public static PluginSettings from(FileConfiguration config, FileConfiguration rules) {
@@ -130,6 +163,7 @@ public record PluginSettings(
         long alertCooldownSeconds = clamp(config.getLong("alerts.cooldown-seconds", 3L), 0L, 300L);
         Sound alertSound = parseSound(config.getString("alerts.in-game.sound", "BLOCK_NOTE_BLOCK_BELL"));
         URI webhookUri = parseWebhookUri(config.getString("alerts.discord.webhook-url", ""));
+        DiscordProxySettings discordProxy = readDiscordProxy(config);
 
         return new PluginSettings(
                 delaySeconds * 1_000L,
@@ -161,10 +195,27 @@ public record PluginSettings(
                 config.getString("alerts.discord.username", "LegendAntiPiar"),
                 config.getString("alerts.discord.avatar-url", ""),
                 (int) clamp(config.getLong("alerts.discord.timeout-millis", 5_000L), 1_000L, 10_000L),
+                discordProxy,
                 config.getBoolean("storage.save-message-history", false),
                 config.getBoolean("storage.save-incident-samples", false),
                 (int) clamp(config.getLong("storage.retention-days", 30L), 1L, 3_650L)
         );
+    }
+
+    private static DiscordProxySettings readDiscordProxy(FileConfiguration config) {
+        boolean enabled = config.getBoolean("alerts.discord.proxy.enabled", false);
+        if (!enabled) {
+            return DiscordProxySettings.DISABLED;
+        }
+        String rawType = config.getString("alerts.discord.proxy.type", "HTTP");
+        DiscordProxySettings.ProxyType type = rawType != null && rawType.trim().equalsIgnoreCase("SOCKS")
+                ? DiscordProxySettings.ProxyType.SOCKS
+                : DiscordProxySettings.ProxyType.HTTP;
+        String host = config.getString("alerts.discord.proxy.host", "");
+        int port = (int) clamp(config.getLong("alerts.discord.proxy.port", 8080L), 0L, 65_535L);
+        String username = config.getString("alerts.discord.proxy.username", "");
+        String password = config.getString("alerts.discord.proxy.password", "");
+        return new DiscordProxySettings(true, type, host, port, username, password);
     }
 
     private static Sound parseSound(String rawSound) {

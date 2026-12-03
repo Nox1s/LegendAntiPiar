@@ -2,11 +2,22 @@ package ru.legendmine.antipiar.alert;
 
 import ru.legendmine.antipiar.api.ModerationReason;
 import ru.legendmine.antipiar.config.PluginSettings;
+import ru.legendmine.antipiar.config.PluginSettings.DiscordProxySettings;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Authenticator;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.PasswordAuthentication;
+import java.net.Proxy;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
@@ -16,19 +27,21 @@ import java.util.concurrent.atomic.LongAdder;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/** Асинхронная отправка embed-уведомлений в Discord через Webhook без блокировки игрового/чат-потока. */
+/**
+ * Асинхронная отправка embed-уведомлений в Discord через Webhook без блокировки игрового/чат-потока.
+ * Поддерживает прямое подключение, HTTP-прокси (HttpClient) и SOCKS-прокси (HttpURLConnection).
+ */
 public final class DiscordWebhookSender implements AutoCloseable {
 
     private final Logger logger;
-    private final HttpClient httpClient;
     private final ExecutorService executor;
     private final LongAdder droppedWebhooks = new LongAdder();
 
+    private DiscordProxySettings cachedProxySettings;
+    private HttpClient cachedHttpClient;
+
     public DiscordWebhookSender(Logger logger) {
         this.logger = logger;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
-                .build();
         this.executor = new ThreadPoolExecutor(
                 1, 1,
                 0L, TimeUnit.MILLISECONDS,
@@ -56,23 +69,107 @@ public final class DiscordWebhookSender implements AutoCloseable {
     private void sendBlocking(AlertPayload payload, PluginSettings settings, URI webhookUri) {
         try {
             String json = buildEmbedJson(payload, settings);
-            HttpRequest request = HttpRequest.newBuilder(webhookUri)
-                    .timeout(Duration.ofMillis(settings.discordTimeoutMillis()))
-                    .header("Content-Type", "application/json; charset=UTF-8")
-                    .POST(HttpRequest.BodyPublishers.ofString(json))
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            int status = response.statusCode();
-            if (status == 429) {
-                logger.warning("Discord Webhook ограничил частоту запросов (HTTP 429). Увеличьте alerts.cooldown-seconds.");
-            } else if (status < 200 || status >= 300) {
-                logger.warning("Discord Webhook вернул статус " + status + ": " + limit(response.body(), 200));
+            DiscordProxySettings proxy = settings.discordProxy();
+            if (proxy.enabled() && proxy.type() == DiscordProxySettings.ProxyType.SOCKS) {
+                sendViaSocksProxy(webhookUri, json, settings.discordTimeoutMillis(), proxy);
+            } else {
+                sendViaHttpClient(webhookUri, json, settings.discordTimeoutMillis(), proxy);
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
         } catch (Exception exception) {
             logger.log(Level.WARNING, "Не удалось отправить Discord-уведомление: " + exception.getMessage());
+        }
+    }
+
+    private void sendViaHttpClient(URI webhookUri,
+                                   String json,
+                                   int timeoutMillis,
+                                   DiscordProxySettings proxy) throws IOException, InterruptedException {
+        HttpClient client = getOrCreateHttpClient(proxy);
+        HttpRequest request = HttpRequest.newBuilder(webhookUri)
+                .timeout(Duration.ofMillis(timeoutMillis))
+                .header("Content-Type", "application/json; charset=UTF-8")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build();
+
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        handleResponseStatus(response.statusCode(), response.body());
+    }
+
+    private void sendViaSocksProxy(URI webhookUri,
+                                   String json,
+                                   int timeoutMillis,
+                                   DiscordProxySettings proxySettings) throws IOException {
+        Proxy socksProxy = new Proxy(
+                Proxy.Type.SOCKS,
+                new InetSocketAddress(proxySettings.host(), proxySettings.port())
+        );
+        HttpURLConnection connection = (HttpURLConnection) webhookUri.toURL().openConnection(socksProxy);
+        connection.setRequestMethod("POST");
+        connection.setConnectTimeout(timeoutMillis);
+        connection.setReadTimeout(timeoutMillis);
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        if (proxySettings.hasCredentials()) {
+            connection.setAuthenticator(createAuthenticator(proxySettings));
+        }
+
+        byte[] payloadBytes = json.getBytes(StandardCharsets.UTF_8);
+        connection.setFixedLengthStreamingMode(payloadBytes.length);
+        try (OutputStream out = connection.getOutputStream()) {
+            out.write(payloadBytes);
+        }
+
+        int status = connection.getResponseCode();
+        String body = readResponseBody(status >= 400 ? connection.getErrorStream() : connection.getInputStream());
+        connection.disconnect();
+        handleResponseStatus(status, body);
+    }
+
+    private void handleResponseStatus(int status, String body) {
+        if (status == 429) {
+            logger.warning("Discord Webhook ограничил частоту запросов (HTTP 429). Увеличьте alerts.cooldown-seconds.");
+        } else if (status < 200 || status >= 300) {
+            logger.warning("Discord Webhook вернул статус " + status + ": " + limit(body, 200));
+        }
+    }
+
+    private HttpClient getOrCreateHttpClient(DiscordProxySettings proxy) {
+        if (cachedHttpClient != null && proxy.equals(cachedProxySettings)) {
+            return cachedHttpClient;
+        }
+        HttpClient.Builder builder = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5));
+        if (proxy.enabled() && proxy.type() == DiscordProxySettings.ProxyType.HTTP) {
+            builder.proxy(ProxySelector.of(new InetSocketAddress(proxy.host(), proxy.port())));
+            if (proxy.hasCredentials()) {
+                builder.authenticator(createAuthenticator(proxy));
+            }
+        }
+        cachedProxySettings = proxy;
+        cachedHttpClient = builder.build();
+        return cachedHttpClient;
+    }
+
+    private static Authenticator createAuthenticator(DiscordProxySettings proxy) {
+        return new Authenticator() {
+            @Override
+            protected PasswordAuthentication getPasswordAuthentication() {
+                if (getRequestorType() == RequestorType.PROXY) {
+                    return new PasswordAuthentication(proxy.username(), proxy.password().toCharArray());
+                }
+                return null;
+            }
+        };
+    }
+
+    private static String readResponseBody(InputStream stream) throws IOException {
+        if (stream == null) {
+            return "";
+        }
+        try (stream) {
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 
