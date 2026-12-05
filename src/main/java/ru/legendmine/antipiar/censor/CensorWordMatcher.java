@@ -2,21 +2,27 @@ package ru.legendmine.antipiar.censor;
 
 import ru.legendmine.antipiar.chat.MessageNormalizer;
 
-import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Чистая проверка отдельных слов; не зависит от Bukkit или Adventure API. */
+/**
+ * Быстрая префиксная проверка отдельных слов на базе неизменяемого Trie по кодовым точкам.
+ * Время проверки слова — O(длина_слова), не зависит от количества записей в словаре.
+ */
 public final class CensorWordMatcher {
 
     private static final Pattern WORD_PATTERN = Pattern.compile("[\\p{L}\\p{N}_]+", Pattern.UNICODE_CHARACTER_CLASS);
 
     private final MessageNormalizer normalizer = new MessageNormalizer();
-    private final Set<String> normalizedWords;
+    private final TrieNode root;
+    private final boolean empty;
 
     public CensorWordMatcher(Set<String> configuredWords) {
-        Set<String> words = new LinkedHashSet<>();
+        TrieNode trieRoot = new TrieNode();
+        boolean hasWords = false;
         if (configuredWords != null) {
             for (String word : configuredWords) {
                 if (word == null || word.isBlank()) {
@@ -24,32 +30,45 @@ public final class CensorWordMatcher {
                 }
                 String normalized = normalizer.foldLookalikes(normalizer.normalize(word.trim()));
                 if (!normalized.isBlank()) {
-                    words.add(normalized);
+                    insert(trieRoot, normalized);
+                    hasWords = true;
                 }
             }
         }
-        this.normalizedWords = Set.copyOf(words);
+        this.root = trieRoot;
+        this.empty = !hasWords;
     }
 
     public boolean isEmpty() {
-        return normalizedWords.isEmpty();
+        return empty;
     }
 
     public boolean matches(String rawWord) {
+        if (empty || rawWord == null || rawWord.isEmpty()) {
+            return false;
+        }
         String normalized = normalizer.foldLookalikes(normalizer.normalize(rawWord));
         if (normalized.isEmpty()) {
             return false;
         }
-        for (String badWord : normalizedWords) {
-            if (normalized.startsWith(badWord)) {
+
+        TrieNode cursor = root;
+        for (int offset = 0; offset < normalized.length(); ) {
+            int codePoint = normalized.codePointAt(offset);
+            offset += Character.charCount(codePoint);
+            cursor = cursor.next(codePoint);
+            if (cursor == null) {
+                return false;
+            }
+            if (cursor.terminal) {
                 return true;
             }
         }
-        return false;
+        return cursor.terminal;
     }
 
     public String censorPlainText(String message, String replacement) {
-        if (message == null || message.isEmpty() || normalizedWords.isEmpty()) {
+        if (empty || message == null || message.isEmpty()) {
             return message;
         }
 
@@ -62,5 +81,29 @@ public final class CensorWordMatcher {
             previousEnd = matcher.end();
         }
         return result.append(message, previousEnd, message.length()).toString();
+    }
+
+    private static void insert(TrieNode root, String word) {
+        TrieNode cursor = root;
+        for (int offset = 0; offset < word.length(); ) {
+            int codePoint = word.codePointAt(offset);
+            offset += Character.charCount(codePoint);
+            if (cursor.terminal) {
+                // Более короткий префикс уже покрывает все длинные словоформы.
+                return;
+            }
+            cursor = cursor.children.computeIfAbsent(codePoint, ignored -> new TrieNode());
+        }
+        cursor.terminal = true;
+        cursor.children.clear();
+    }
+
+    private static final class TrieNode {
+        private final Map<Integer, TrieNode> children = new HashMap<>(4);
+        private boolean terminal;
+
+        private TrieNode next(int codePoint) {
+            return children.get(codePoint);
+        }
     }
 }

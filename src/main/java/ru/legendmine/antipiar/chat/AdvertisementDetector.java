@@ -11,8 +11,6 @@ import java.util.regex.Pattern;
 /** Быстрый локальный детектор ссылок, IP, маскировок адресов и рекламных приглашений. */
 public final class AdvertisementDetector {
 
-    // В склеенном тексте используем более короткий список окончаний: он снижает ложные
-    // срабатывания на обычных словах вроде «desktop» (desk.top) или «laptop» (lap.top).
     private static final String COMPACT_TLD = "(?:ru|ry|com|net|org|gg|su|xyz|site|shop|online|store|club|live|me|io|mobi|host|tech|рф)";
 
     private static final Pattern IPV4_PATTERN = Pattern.compile(
@@ -25,6 +23,11 @@ public final class AdvertisementDetector {
                     + "(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)"
                     + "(?:[\\s,;:/-]+(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}"
                     + "(?![\\d])"
+    );
+    private static final Pattern IPV4_WITH_GAME_PORT_PATTERN = Pattern.compile(
+            "(?<![\\d.])(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)"
+                    + "(?:[\\s,_-]+(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}"
+                    + "\\s*[:\\s]\\s*(?:1913[23]|25\\d{3})(?![\\d])"
     );
     private static final Pattern IPV6_CANDIDATE_PATTERN = Pattern.compile(
             "(?i)(?<![0-9a-f:])(?:[0-9a-f]{0,4}:){1,7}"
@@ -59,8 +62,6 @@ public final class AdvertisementDetector {
                     + "(" + buildSeparatedTldPattern() + ")"
                     + "(?![\\p{L}\\p{N}])"
     );
-    // Эти шаблоны проверяют отдельные слитные токены, а не весь текст без пробелов:
-    // иначе фраза "join our discord gg" ошибочно превращалась бы в joinourdiscord.gg.
     private static final Pattern COMPACT_SERVER_HOST_PATTERN = Pattern.compile(
             "(?i)(?<![a-z0-9])(?:mc|play|server|ip)([a-z0-9]{3,30})(" + COMPACT_TLD + ")(?![a-z0-9])"
     );
@@ -71,6 +72,7 @@ public final class AdvertisementDetector {
             "(?i)(?<![a-z0-9])(?:discord(?:gg|com)|telegram(?:me|org)|whatsapp(?:com|net)|vkcom|tme|iplogger)(?![a-z0-9])"
     );
     private static final int MAX_INVITATION_LENGTH = 96;
+    private static final int MAX_FOLDED_TERM_CACHE = 2_048;
 
     private static String buildSeparatedTldPattern() {
         String[] suffixes = {
@@ -95,13 +97,8 @@ public final class AdvertisementDetector {
         return pattern.append(')').toString();
     }
 
-    // Термины из настроек не перекодируются повторно на каждом сообщении.
     private final ConcurrentMap<String, String> foldedTerms = new ConcurrentHashMap<>();
 
-    /**
-     * Возвращает первую причину блокировки. Все шаблоны скомпилированы один раз;
-     * никаких файлов, SQL, HTTP или Bukkit-вызовов этот метод не выполняет.
-     */
     public DetectionReason detect(String normalizedMessage,
                                   boolean blockIpAddresses,
                                   boolean blockLinks,
@@ -111,64 +108,111 @@ public final class AdvertisementDetector {
                                   Set<String> serverContextTerms,
                                   Set<String> blockedPhrases,
                                   MessageNormalizer normalizer) {
+        DetectionMatch match = detectDetailed(
+                normalizedMessage,
+                blockIpAddresses,
+                blockLinks,
+                blockAdvertisementInvitations,
+                allowedHosts,
+                invitationTerms,
+                serverContextTerms,
+                blockedPhrases,
+                normalizer
+        );
+        return match == null ? null : match.reason();
+    }
+
+    /**
+     * Возвращает первую причину блокировки вместе с совпавшим фрагментом.
+     * Все шаблоны скомпилированы один раз; без файлов, SQL, HTTP или Bukkit-вызовов.
+     */
+    public DetectionMatch detectDetailed(String normalizedMessage,
+                                         boolean blockIpAddresses,
+                                         boolean blockLinks,
+                                         boolean blockAdvertisementInvitations,
+                                         Set<String> allowedHosts,
+                                         Set<String> invitationTerms,
+                                         Set<String> serverContextTerms,
+                                         Set<String> blockedPhrases,
+                                         MessageNormalizer normalizer) {
         if (normalizedMessage == null || normalizedMessage.isBlank()) {
             return null;
         }
 
         String plainAddressText = normalizeAddressSeparators(normalizedMessage);
         boolean addressWasObfuscated = !plainAddressText.equals(normalizedMessage);
-        if (blockIpAddresses && (IPV4_PATTERN.matcher(plainAddressText).find()
-                || IPV4_WITH_SPACES_PATTERN.matcher(plainAddressText).find()
-                || containsIpv6Address(plainAddressText))) {
-            return DetectionReason.IP_ADDRESS;
+        if (blockIpAddresses) {
+            String matchedIp = findIpMatch(plainAddressText);
+            if (matchedIp != null) {
+                return new DetectionMatch(DetectionReason.IP_ADDRESS, matchedIp);
+            }
         }
 
-        boolean hasInvitation = false;
-        boolean hasServerContext = false;
-        String foldedMessage = normalizedMessage;
+        String matchedInvitation = null;
+        String matchedServerContext = null;
+        String foldedMessage;
         String foldedAddressText = normalizedMessage;
         if (blockLinks || blockAdvertisementInvitations || (blockedPhrases != null && !blockedPhrases.isEmpty())) {
             foldedMessage = normalizer.foldLookalikes(normalizedMessage);
-            if (blockedPhrases != null && !blockedPhrases.isEmpty()
-                    && containsAnyFoldedTerm(foldedMessage, blockedPhrases, normalizer)) {
-                return DetectionReason.BLOCKED_PHRASE;
+            if (blockedPhrases != null && !blockedPhrases.isEmpty()) {
+                String matchedBlocked = findMatchingFoldedTerm(foldedMessage, blockedPhrases, normalizer);
+                if (matchedBlocked != null) {
+                    return new DetectionMatch(DetectionReason.BLOCKED_PHRASE, matchedBlocked);
+                }
             }
             if (blockLinks || blockAdvertisementInvitations) {
-                hasInvitation = containsAnyFoldedTerm(foldedMessage, invitationTerms, normalizer);
-                hasServerContext = containsAnyFoldedTerm(foldedMessage, serverContextTerms, normalizer);
+                matchedInvitation = findMatchingFoldedTerm(foldedMessage, invitationTerms, normalizer);
+                matchedServerContext = findMatchingFoldedTerm(foldedMessage, serverContextTerms, normalizer);
                 foldedAddressText = normalizeAddressSeparators(normalizer.foldAddressLookalikes(normalizedMessage));
             }
         }
 
+        boolean hasInvitation = matchedInvitation != null;
+        boolean hasServerContext = matchedServerContext != null;
+
         if (blockLinks) {
-            // Сначала проверяем исходный Unicode-домен, чтобы корректно учитывать IDN/whitelist.
             Matcher domainMatcher = DOMAIN_PATTERN.matcher(plainAddressText);
             while (domainMatcher.find()) {
-                String host = toAsciiHost(domainMatcher.group(1));
+                String rawDomain = domainMatcher.group(1);
+                String host = toAsciiHost(rawDomain);
                 if (host == null || !isAllowed(host, allowedHosts)) {
-                    return addressWasObfuscated
+                    DetectionReason reason = addressWasObfuscated
                             ? DetectionReason.OBFUSCATED_ADDRESS
                             : DetectionReason.LINK;
+                    return new DetectionMatch(reason, host != null ? host : rawDomain);
                 }
             }
 
-            // Одного явного призыва достаточно, если рядом адресоподобный токен с известной зоной.
-            boolean hasAdvertisementSignal = hasInvitation;
-            if (containsSeparatedHost(foldedAddressText, allowedHosts, hasAdvertisementSignal)) {
-                return DetectionReason.OBFUSCATED_ADDRESS;
+            String separatedHost = findSeparatedHost(foldedAddressText, allowedHosts, hasInvitation);
+            if (separatedHost != null) {
+                return new DetectionMatch(DetectionReason.OBFUSCATED_ADDRESS, separatedHost);
             }
 
-            if (containsCompactServerHost(foldedAddressText, allowedHosts)
-                    || (hasAdvertisementSignal && hasServerContext
-                    && containsCompactDomain(foldedAddressText, allowedHosts))
-                    || containsCompactServiceAddress(foldedAddressText, allowedHosts,
-                    hasInvitation || hasServerContext)) {
-                return DetectionReason.OBFUSCATED_ADDRESS;
+            String compactServerHost = findCompactHost(COMPACT_SERVER_HOST_PATTERN, foldedAddressText, allowedHosts);
+            if (compactServerHost != null) {
+                return new DetectionMatch(DetectionReason.OBFUSCATED_ADDRESS, compactServerHost);
+            }
+
+            if (hasInvitation && hasServerContext) {
+                String compactDomain = findCompactHost(COMPACT_DOMAIN_PATTERN, foldedAddressText, allowedHosts);
+                if (compactDomain != null) {
+                    return new DetectionMatch(DetectionReason.OBFUSCATED_ADDRESS, compactDomain);
+                }
+            }
+
+            String serviceHost = findCompactServiceAddress(
+                    foldedAddressText, allowedHosts, hasInvitation || hasServerContext
+            );
+            if (serviceHost != null) {
+                return new DetectionMatch(DetectionReason.OBFUSCATED_ADDRESS, serviceHost);
             }
         }
 
         if (blockAdvertisementInvitations && hasInvitation && hasServerContext) {
-            return DetectionReason.ADVERTISEMENT_INVITATION;
+            return new DetectionMatch(
+                    DetectionReason.ADVERTISEMENT_INVITATION,
+                    matchedInvitation + " + " + matchedServerContext
+            );
         }
         return null;
     }
@@ -196,17 +240,29 @@ public final class AdvertisementDetector {
         return false;
     }
 
-    private boolean containsIpv6Address(String message) {
-        Matcher matcher = IPV6_CANDIDATE_PATTERN.matcher(message);
-        while (matcher.find()) {
-            if (isValidIpv6Literal(matcher.group())) {
-                return true;
+    private String findIpMatch(String text) {
+        Matcher ipv4 = IPV4_PATTERN.matcher(text);
+        if (ipv4.find()) {
+            return ipv4.group().trim();
+        }
+        Matcher ipv4Spaces = IPV4_WITH_SPACES_PATTERN.matcher(text);
+        if (ipv4Spaces.find()) {
+            return ipv4Spaces.group().trim();
+        }
+        Matcher ipv4Port = IPV4_WITH_GAME_PORT_PATTERN.matcher(text);
+        if (ipv4Port.find()) {
+            return ipv4Port.group().trim();
+        }
+        Matcher ipv6 = IPV6_CANDIDATE_PATTERN.matcher(text);
+        while (ipv6.find()) {
+            String candidate = ipv6.group();
+            if (isValidIpv6Literal(candidate)) {
+                return candidate;
             }
         }
-        return false;
+        return null;
     }
 
-    /** Локальная проверка IPv6, включая IPv4-mapped форму; DNS и InetAddress не используются. */
     private boolean isValidIpv6Literal(String candidate) {
         if (candidate.indexOf(':') < 0) {
             return false;
@@ -267,39 +323,35 @@ public final class AdvertisementDetector {
         return true;
     }
 
-    private boolean containsSeparatedHost(String message, Set<String> allowedHosts, boolean hasAddressContext) {
+    private String findSeparatedHost(String message, Set<String> allowedHosts, boolean hasAddressContext) {
         Matcher matcher = SEPARATED_HOST_PATTERN.matcher(message);
-        if (containsSeparatedHost(matcher, allowedHosts, hasAddressContext, false, true)) {
-            return true;
+        String found = extractSeparatedHost(matcher, allowedHosts, hasAddressContext, false, true);
+        if (found != null) {
+            return found;
         }
-        // Вариант m c n e x u z r u распознаётся отдельно: все символы домена должны быть
-        // разделены, поэтому обычные фразы вроде "join our discord gg" не склеиваются в домен.
         matcher = SPLIT_CHARACTER_HOST_PATTERN.matcher(message);
-        return containsSeparatedHost(matcher, allowedHosts, hasAddressContext, true, false);
+        return extractSeparatedHost(matcher, allowedHosts, hasAddressContext, true, false);
     }
 
-    private boolean containsSeparatedHost(Matcher matcher,
-                                          Set<String> allowedHosts,
-                                          boolean hasAddressContext,
-                                          boolean compactHost,
-                                          boolean hasPrefixGroup) {
+    private String extractSeparatedHost(Matcher matcher,
+                                        Set<String> allowedHosts,
+                                        boolean hasAddressContext,
+                                        boolean compactHost,
+                                        boolean hasPrefixGroup) {
         while (matcher.find()) {
             boolean hasExplicitPrefix = hasPrefixGroup && matcher.group(1) != null;
             if (!hasAddressContext && !hasExplicitPrefix) {
                 continue;
             }
-            String hostPart = compactHost ? compactHostToken(matcher.group(1)) : matcher.group(2);
-            String suffix = compactHostToken(matcher.group(compactHost ? 2 : 3));
+            String hostPart = compactHost ? compactAlphanumeric(matcher.group(1)) : matcher.group(2);
+            String suffix = compactAlphanumeric(matcher.group(compactHost ? 2 : 3));
             String host = hostPart + "." + suffix;
-            if (!isAllowed(toAsciiHost(host), allowedHosts)) {
-                return true;
+            String ascii = toAsciiHost(host);
+            if (!isAllowed(ascii, allowedHosts)) {
+                return ascii != null ? ascii : host;
             }
         }
-        return false;
-    }
-
-    private String compactHostToken(String value) {
-        return compactAlphanumeric(value);
+        return null;
     }
 
     private String compactAlphanumeric(String value) {
@@ -314,34 +366,23 @@ public final class AdvertisementDetector {
         return compact.toString();
     }
 
-    private boolean containsCompactServerHost(String compactMessage, Set<String> allowedHosts) {
-        Matcher matcher = COMPACT_SERVER_HOST_PATTERN.matcher(compactMessage);
+    private String findCompactHost(Pattern pattern, String compactMessage, Set<String> allowedHosts) {
+        Matcher matcher = pattern.matcher(compactMessage);
         while (matcher.find()) {
             String host = matcher.group(1) + "." + matcher.group(2);
-            if (!isAllowed(toAsciiHost(host), allowedHosts)) {
-                return true;
+            String ascii = toAsciiHost(host);
+            if (!isAllowed(ascii, allowedHosts)) {
+                return ascii != null ? ascii : host;
             }
         }
-        return false;
+        return null;
     }
 
-    private boolean containsCompactDomain(String compactMessage, Set<String> allowedHosts) {
-        Matcher matcher = COMPACT_DOMAIN_PATTERN.matcher(compactMessage);
-        while (matcher.find()) {
-            String host = matcher.group(1) + "." + matcher.group(2);
-            if (!isAllowed(toAsciiHost(host), allowedHosts)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Обфусцированные адреса популярных сервисов; whitelist применяется и к ним. */
-    private boolean containsCompactServiceAddress(String compactMessage,
-                                                  Set<String> allowedHosts,
-                                                  boolean hasAdvertisementContext) {
+    private String findCompactServiceAddress(String compactMessage,
+                                             Set<String> allowedHosts,
+                                             boolean hasAdvertisementContext) {
         if (!hasAdvertisementContext) {
-            return false;
+            return null;
         }
         Matcher matcher = COMPACT_SERVICE_ADDRESS_PATTERN.matcher(compactMessage);
         while (matcher.find()) {
@@ -358,13 +399,12 @@ public final class AdvertisementDetector {
                 default -> null;
             };
             if (host == null || !isAllowed(host, allowedHosts)) {
-                return true;
+                return host != null ? host : token;
             }
         }
-        return false;
+        return null;
     }
 
-    /** Сопоставляет фразу с разделителями между символами, сохраняя границы слов. */
     private boolean matchesTermAtOffset(String message, String term, int startOffset) {
         int messageOffset = startOffset;
         int termOffset = 0;
@@ -405,18 +445,21 @@ public final class AdvertisementDetector {
     }
 
     private String foldedTerm(String term, MessageNormalizer normalizer) {
-        if (foldedTerms.size() > 512) {
-            foldedTerms.clear();
+        String cached = foldedTerms.get(term);
+        if (cached != null) {
+            return cached;
         }
-        return foldedTerms.computeIfAbsent(term, normalizer::foldLookalikes);
+        String computed = normalizer.foldLookalikes(term);
+        if (foldedTerms.size() < MAX_FOLDED_TERM_CACHE) {
+            foldedTerms.putIfAbsent(term, computed);
+        }
+        return computed;
     }
 
-    private boolean containsAnyFoldedTerm(String message, Set<String> terms, MessageNormalizer normalizer) {
+    private String findMatchingFoldedTerm(String message, Set<String> terms, MessageNormalizer normalizer) {
         if (terms == null || terms.isEmpty()) {
-            return false;
+            return null;
         }
-        // В обычном тексте не запускаем вложенный поиск по разделителям для каждого термина.
-        // Он нужен только при пунктуационной маскировке или цепочке односимвольных токенов.
         boolean checkSeparated = mayContainSeparatedTerm(message);
         for (String term : terms) {
             if (term == null || term.isBlank()) {
@@ -425,10 +468,10 @@ public final class AdvertisementDetector {
             String foldedTerm = foldedTerm(term, normalizer);
             if (containsWholeTerm(message, foldedTerm)
                     || (checkSeparated && containsSeparatedTerm(message, foldedTerm))) {
-                return true;
+                return term;
             }
         }
-        return false;
+        return null;
     }
 
     private boolean mayContainSeparatedTerm(String message) {
@@ -459,7 +502,6 @@ public final class AdvertisementDetector {
         return oneCharacterTokenRun >= 3;
     }
 
-    /** Распознаёт разделители и внутри составных фраз, не пересекая границы слов. */
     private boolean containsSeparatedTerm(String message, String term) {
         if (term.length() < 3 || term.length() > 48) {
             return false;
@@ -515,7 +557,6 @@ public final class AdvertisementDetector {
             return true;
         }
 
-        // Поддомены разрешаются только по границе DNS-метки: notexample.com не станет example.com.
         int separator = candidate.indexOf('.');
         while (separator >= 0) {
             candidate = candidate.substring(separator + 1);

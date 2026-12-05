@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "ru.legendmine"
-version = "1.4.1"
+version = "1.5.0"
 
 repositories {
     mavenCentral()
@@ -46,7 +46,6 @@ tasks.test {
     useJUnitPlatform()
 }
 
-
 // Отдельный compile-time артефакт для разработчиков сторонних чат-плагинов.
 // Runtime API-классы также входят в основной LegendAntiPiar JAR и предоставляются
 // стороннему плагину через softdepend: [LegendAntiPiar].
@@ -55,21 +54,17 @@ tasks.register<Jar>("apiJar") {
     archiveBaseName.set("LegendAntiPiar-API")
     archiveClassifier.set("")
     from(sourceSets.main.get().output) {
-        include("ru/legendmine/antipiar/api/ChatModerationService.class")
-        include("ru/legendmine/antipiar/api/ChatModerationProvider.class")
-        include("ru/legendmine/antipiar/api/ModerationReason.class")
-        include("ru/legendmine/antipiar/api/ModerationResult.class")
+        include("ru/legendmine/antipiar/api/**")
+        exclude("ru/legendmine/antipiar/api/internal/**")
     }
 }
 
 tasks.register<Jar>("apiSourcesJar") {
     archiveBaseName.set("LegendAntiPiar-API")
     archiveClassifier.set("sources")
-    from("src/main/java/ru/legendmine/antipiar/api") {
-        include("ChatModerationService.java")
-        include("ChatModerationProvider.java")
-        include("ModerationReason.java")
-        include("ModerationResult.java")
+    from("src/main/java") {
+        include("ru/legendmine/antipiar/api/**")
+        exclude("ru/legendmine/antipiar/api/internal/**")
     }
 }
 

@@ -71,15 +71,19 @@ public final class AlertDispatcher implements AutoCloseable {
             return;
         }
 
-        String rawMessage = payload.rawMessage() == null ? "" : payload.rawMessage();
+        String rawMessage = payload.rawMessage();
         String sample = rawMessage.length() <= 64
                 ? rawMessage
                 : rawMessage.substring(0, 64) + "...";
+        String trigger = payload.matchedFragment().isBlank()
+                ? "авто-фильтр"
+                : limit(payload.matchedFragment(), 32);
 
         Component alertComponent = language.renderTemplate("alerts.in-game", Map.of(
                 "player", payload.playerName(),
-                "channel", payload.source().displayName(),
+                "channel", payload.channelDisplayName(),
                 "reason", formatReason(payload.reason()),
+                "trigger", trigger,
                 "sample", sample,
                 "full_message", rawMessage
         ));
@@ -131,6 +135,10 @@ public final class AlertDispatcher implements AutoCloseable {
                 alertCooldowns.remove(uuid, time);
             }
         });
+    }
+
+    private static String limit(String value, int maxLength) {
+        return value.length() <= maxLength ? value : value.substring(0, maxLength) + "...";
     }
 
     private static String formatReason(ModerationReason reason) {

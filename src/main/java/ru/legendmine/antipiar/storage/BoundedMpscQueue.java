@@ -1,16 +1,18 @@
 package ru.legendmine.antipiar.storage;
 
+import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Ограниченная multi-producer/single-consumer очередь.
- * В отличие от ArrayBlockingQueue, offer/poll не используют общий lock.
+ * Счётчик зарезервированных слотов отделён от фактической проверки queue.isEmpty(),
+ * что исключает рассинхронизацию при вытеснении producer-потока между CAS и queue.offer().
  */
 final class BoundedMpscQueue<E> {
 
     private final ConcurrentLinkedQueue<E> queue = new ConcurrentLinkedQueue<>();
-    private final AtomicInteger size = new AtomicInteger();
+    private final AtomicInteger reservedSlots = new AtomicInteger();
     private final int capacity;
 
     BoundedMpscQueue(int capacity) {
@@ -21,35 +23,34 @@ final class BoundedMpscQueue<E> {
     }
 
     boolean offer(E element) {
-        if (element == null) {
-            throw new NullPointerException("element");
-        }
+        Objects.requireNonNull(element, "element");
 
-        int currentSize = size.get();
-        while (currentSize < capacity) {
-            if (size.compareAndSet(currentSize, currentSize + 1)) {
+        while (true) {
+            int current = reservedSlots.get();
+            if (current >= capacity) {
+                return false;
+            }
+            if (reservedSlots.compareAndSet(current, current + 1)) {
                 queue.offer(element);
                 return true;
             }
-            currentSize = size.get();
         }
-        return false;
     }
 
     E poll() {
         E element = queue.poll();
         if (element != null) {
-            size.decrementAndGet();
+            reservedSlots.decrementAndGet();
         }
         return element;
     }
 
     int size() {
-        return size.get();
+        return Math.max(0, reservedSlots.get());
     }
 
     boolean isEmpty() {
-        return size.get() == 0;
+        return queue.isEmpty() && reservedSlots.get() <= 0;
     }
 
     int clear() {

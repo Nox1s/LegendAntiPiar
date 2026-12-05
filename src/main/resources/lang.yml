@@ -63,7 +63,7 @@ admin:
 alerts:
   in-game: |
     <dark_gray>╭─</dark_gray> <gradient:#A78BFA:#22D3EE><bold>LEGEND</bold></gradient> <dark_gray>·</dark_gray> <#FB7185><bold>РИСК ПИАРА</bold></#FB7185> <dark_gray>[</dark_gray><white><channel></white><dark_gray>]</dark_gray>
-    <dark_gray>│</dark_gray> <gray>Игрок:</gray> <white><bold><player></bold></white> <dark_gray>·</dark_gray> <gray>Причина:</gray> <#FBBF24><reason></#FBBF24>
+    <dark_gray>│</dark_gray> <gray>Игрок:</gray> <white><bold><player></bold></white> <dark_gray>·</dark_gray> <gray>Причина:</gray> <#FBBF24><reason></#FBBF24> <dark_gray>(</dark_gray><#22D3EE><trigger></#22D3EE><dark_gray>)</dark_gray>
     <dark_gray>│</dark_gray> <gray>Текст:</gray> <hover:show_text:'<gray>Полное сообщение:</gray><newline><white><full_message></white>'><#E2E8F0><sample></#E2E8F0></hover>
     <dark_gray>╰─</dark_gray> <click:suggest_command:'/mute <player> 30m Реклама / Пиар'><#22D3EE>[Наказать]</#22D3EE></click> <dark_gray>·</dark_gray> <click:run_command:'/tp <player>'><#A78BFA>[Телепорт]</#A78BFA></click>
 

@@ -1,5 +1,6 @@
 package ru.legendmine.antipiar.api;
 
+import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
 
@@ -13,8 +14,22 @@ public final class ChatModerationProvider {
     }
 
     /**
-     * Ищет зарегистрированный сервис модерации. Безопасно использовать при softdepend.
-     * Вызывать после onEnable() LegendAntiPiar (softdepend обеспечивает порядок загрузки).
+     * Ищет зарегистрированный сервис модерации через глобальный ServicesManager.
+     * Безопасно использовать при softdepend после включения LegendAntiPiar.
+     */
+    public static Optional<ChatModerationService> get() {
+        if (Bukkit.getServer() == null) {
+            return Optional.empty();
+        }
+        RegisteredServiceProvider<ChatModerationService> registration =
+                Bukkit.getServicesManager().getRegistration(ChatModerationService.class);
+        return registration == null
+                ? Optional.empty()
+                : Optional.ofNullable(registration.getProvider());
+    }
+
+    /**
+     * Ищет зарегистрированный сервис модерации через экземпляр плагина.
      *
      * @param plugin плагин, из которого выполняется поиск сервиса
      * @return сервис, если LegendAntiPiar установлен и включён

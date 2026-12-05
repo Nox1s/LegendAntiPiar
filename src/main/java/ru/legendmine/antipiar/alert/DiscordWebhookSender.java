@@ -36,6 +36,7 @@ public final class DiscordWebhookSender implements AutoCloseable {
     private final Logger logger;
     private final ExecutorService executor;
     private final LongAdder droppedWebhooks = new LongAdder();
+    private final Object clientLock = new Object();
 
     private DiscordProxySettings cachedProxySettings;
     private HttpClient cachedHttpClient;
@@ -136,20 +137,34 @@ public final class DiscordWebhookSender implements AutoCloseable {
     }
 
     private HttpClient getOrCreateHttpClient(DiscordProxySettings proxy) {
-        if (cachedHttpClient != null && proxy.equals(cachedProxySettings)) {
+        synchronized (clientLock) {
+            if (cachedHttpClient != null && proxy.equals(cachedProxySettings)) {
+                return cachedHttpClient;
+            }
+            HttpClient previous = cachedHttpClient;
+            HttpClient.Builder builder = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(5));
+            if (proxy.enabled() && proxy.type() == DiscordProxySettings.ProxyType.HTTP) {
+                builder.proxy(ProxySelector.of(new InetSocketAddress(proxy.host(), proxy.port())));
+                if (proxy.hasCredentials()) {
+                    builder.authenticator(createAuthenticator(proxy));
+                }
+            }
+            cachedProxySettings = proxy;
+            cachedHttpClient = builder.build();
+            closeClientQuietly(previous);
             return cachedHttpClient;
         }
-        HttpClient.Builder builder = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5));
-        if (proxy.enabled() && proxy.type() == DiscordProxySettings.ProxyType.HTTP) {
-            builder.proxy(ProxySelector.of(new InetSocketAddress(proxy.host(), proxy.port())));
-            if (proxy.hasCredentials()) {
-                builder.authenticator(createAuthenticator(proxy));
+    }
+
+    private static void closeClientQuietly(HttpClient client) {
+        if (client != null) {
+            try {
+                client.close();
+            } catch (RuntimeException ignored) {
+                // Best-effort закрытие пула соединений старого HttpClient.
             }
         }
-        cachedProxySettings = proxy;
-        cachedHttpClient = builder.build();
-        return cachedHttpClient;
     }
 
     private static Authenticator createAuthenticator(DiscordProxySettings proxy) {
@@ -181,7 +196,7 @@ public final class DiscordWebhookSender implements AutoCloseable {
         };
 
         String safeMessage = sanitizeCodeBlock(limit(payload.rawMessage(), 512));
-        StringBuilder json = new StringBuilder(512);
+        StringBuilder json = new StringBuilder(640);
         json.append('{');
         // Запрещаем любые @everyone / @here / @role пинги из текста игрока.
         json.append("\"allowed_mentions\":{\"parse\":[]},");
@@ -198,9 +213,13 @@ public final class DiscordWebhookSender implements AutoCloseable {
         json.append("\"fields\":[");
         appendField(json, "Игрок", payload.playerName() + " (`" + payload.playerId() + "`)", true);
         json.append(',');
-        appendField(json, "Канал", payload.source().displayName(), true);
+        appendField(json, "Канал", payload.channelDisplayName(), true);
         json.append(',');
         appendField(json, "Причина", formatReason(payload.reason()), true);
+        if (!payload.matchedFragment().isBlank()) {
+            json.append(',');
+            appendField(json, "Совпадение", "`" + sanitizeInlineCode(limit(payload.matchedFragment(), 96)) + "`", false);
+        }
         json.append(',');
         appendField(json, "Сообщение", "```text\n" + safeMessage + "\n```", false);
         json.append("],");
@@ -230,6 +249,10 @@ public final class DiscordWebhookSender implements AutoCloseable {
 
     private static String sanitizeCodeBlock(String text) {
         return text.replace("```", "'''");
+    }
+
+    private static String sanitizeInlineCode(String text) {
+        return text.replace('`', '\'');
     }
 
     private static String limit(String value, int max) {
@@ -273,5 +296,9 @@ public final class DiscordWebhookSender implements AutoCloseable {
     @Override
     public void close() {
         executor.shutdownNow();
+        synchronized (clientLock) {
+            closeClientQuietly(cachedHttpClient);
+            cachedHttpClient = null;
+        }
     }
 }

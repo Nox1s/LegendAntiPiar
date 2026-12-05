@@ -16,6 +16,7 @@ import java.util.Set;
 /** Неизменяемый снимок настроек, безопасный для чтения из chat-thread. */
 public record PluginSettings(
         long newPlayerDelayMillis,
+        boolean hardChatIntercept,
         String bypassPermission,
         String bypassDelayPermission,
         String alertsPermission,
@@ -26,6 +27,9 @@ public record PluginSettings(
         boolean privateMessageFilterEnabled,
         Set<String> privateMessageCommandsWithTarget,
         Set<String> privateMessageCommandsWithoutTarget,
+        Set<String> chatCommands,
+        boolean filterSigns,
+        boolean filterBooks,
         boolean censorEnabled,
         String censorReplacement,
         Set<String> censorWords,
@@ -116,6 +120,7 @@ public record PluginSettings(
         blockedPhrases = Set.copyOf(blockedPhrases);
         privateMessageCommandsWithTarget = Set.copyOf(privateMessageCommandsWithTarget);
         privateMessageCommandsWithoutTarget = Set.copyOf(privateMessageCommandsWithoutTarget);
+        chatCommands = Set.copyOf(chatCommands);
         censorWords = Set.copyOf(censorWords);
         censorReplacement = censorReplacement == null || censorReplacement.isEmpty() ? "***" : censorReplacement;
         discordUsername = discordUsername == null ? "" : discordUsername.trim();
@@ -125,6 +130,7 @@ public record PluginSettings(
 
     public static PluginSettings from(FileConfiguration config, FileConfiguration rules) {
         long delaySeconds = clamp(config.getLong("chat.new-player-delay-seconds", 30L), 0L, 3_600L);
+        boolean hardIntercept = config.getBoolean("chat.hard-intercept", true);
         String bypassPermission = config.getString("chat.bypass-permission", "legendantipiar.bypass");
         String bypassDelayPermission = config.getString(
                 "chat.bypass-delay-permission", "legendantipiar.bypass.delay"
@@ -153,11 +159,15 @@ public record PluginSettings(
         );
         Set<String> privateMessageCommandsWithTarget = readCommandNames(
                 config, "private-messages.commands-with-target",
-                Set.of("msg", "tell", "w", "whisper", "m", "pm", "message", "t")
+                Set.of("msg", "tell", "w", "whisper", "m", "pm", "message", "t", "emsg", "etell", "ewhisper", "epm")
         );
         Set<String> privateMessageCommandsWithoutTarget = readCommandNames(
                 config, "private-messages.commands-without-target",
-                Set.of("r", "reply", "respond")
+                Set.of("r", "reply", "respond", "er", "ereply")
+        );
+        Set<String> chatCommands = readCommandNames(
+                config, "private-messages.chat-commands",
+                Set.of("me", "eme", "g", "global", "shout", "l", "local", "try", "do", "todo", "bc", "broadcast")
         );
         String censorReplacement = config.getString("censor.replacement", "***");
         long alertCooldownSeconds = clamp(config.getLong("alerts.cooldown-seconds", 3L), 0L, 300L);
@@ -167,6 +177,7 @@ public record PluginSettings(
 
         return new PluginSettings(
                 delaySeconds * 1_000L,
+                hardIntercept,
                 validPermission(bypassPermission, "legendantipiar.bypass"),
                 validPermission(bypassDelayPermission, "legendantipiar.bypass.delay"),
                 validPermission(alertsPermission, "legendantipiar.alerts"),
@@ -177,6 +188,9 @@ public record PluginSettings(
                 config.getBoolean("private-messages.enabled", true),
                 privateMessageCommandsWithTarget,
                 privateMessageCommandsWithoutTarget,
+                chatCommands,
+                config.getBoolean("surfaces.signs", true),
+                config.getBoolean("surfaces.books", true),
                 config.getBoolean("censor.enabled", true),
                 censorReplacement == null ? "***" : censorReplacement,
                 censorWords,

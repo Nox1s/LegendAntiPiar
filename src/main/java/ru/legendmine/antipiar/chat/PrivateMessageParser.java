@@ -1,21 +1,38 @@
 package ru.legendmine.antipiar.chat;
 
+import ru.legendmine.antipiar.api.ModerationContext;
+
 import java.util.Locale;
 import java.util.Set;
 
-/** Извлекает текст из типовых команд личных сообщений без запуска и разбора самих команд. */
+/** Извлекает текст из команд личных сообщений и канального чата без запуска самих команд. */
 public final class PrivateMessageParser {
 
     private PrivateMessageParser() {
     }
 
-    /**
-     * Возвращает текст ЛС, null если команда не настроена или текст отсутствует.
-     * Для команд с получателем пропускает первый аргумент (ник адресата).
-     */
+    public record ExtractedCommandMessage(
+            String commandName,
+            String message,
+            ModerationContext context
+    ) {
+    }
+
+    /** Обратно совместимое извлечение текста ЛС. */
     public static String extractMessage(String commandLine,
                                         Set<String> commandsWithTarget,
                                         Set<String> commandsWithoutTarget) {
+        ExtractedCommandMessage extracted = extractCommand(
+                commandLine, commandsWithTarget, commandsWithoutTarget, Set.of()
+        );
+        return extracted == null ? null : extracted.message();
+    }
+
+    /** Извлекает текст и соответствующий контекст из ЛС или чат-команд (/g, /me, /shout и т.д.). */
+    public static ExtractedCommandMessage extractCommand(String commandLine,
+                                                         Set<String> commandsWithTarget,
+                                                         Set<String> commandsWithoutTarget,
+                                                         Set<String> chatCommands) {
         if (commandLine == null || commandLine.length() < 2 || commandLine.charAt(0) != '/') {
             return null;
         }
@@ -27,10 +44,22 @@ public final class PrivateMessageParser {
         if (namespaceSeparator >= 0) {
             command = command.substring(namespaceSeparator + 1);
         }
+        if (command.isEmpty()) {
+            return null;
+        }
 
         int argsStart = skipWhitespace(commandLine, commandEnd);
         if (commandsWithoutTarget.contains(command)) {
-            return nonEmptyTail(commandLine, argsStart);
+            String message = nonEmptyTail(commandLine, argsStart);
+            return message == null
+                    ? null
+                    : new ExtractedCommandMessage(command, message, ModerationContext.privateMessage());
+        }
+        if (chatCommands != null && chatCommands.contains(command)) {
+            String message = nonEmptyTail(commandLine, argsStart);
+            return message == null
+                    ? null
+                    : new ExtractedCommandMessage(command, message, ModerationContext.command(command));
         }
         if (!commandsWithTarget.contains(command)) {
             return null;
@@ -42,7 +71,10 @@ public final class PrivateMessageParser {
             return null;
         }
         int messageStart = skipWhitespace(commandLine, targetEnd);
-        return nonEmptyTail(commandLine, messageStart);
+        String message = nonEmptyTail(commandLine, messageStart);
+        return message == null
+                ? null
+                : new ExtractedCommandMessage(command, message, ModerationContext.privateMessage());
     }
 
     private static int skipWhitespace(String value, int index) {

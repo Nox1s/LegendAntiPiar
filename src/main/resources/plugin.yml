@@ -5,6 +5,32 @@ description: Лёгкая защита чата от рекламы, IP-адре
 author: LegendMine
 api-version: '1.21'
 
+# Загружаемся раньше популярных чат-плагинов и ядер, чтобы регистрировать LOWEST-слушатели
+# первыми в очереди событий и гарантированно перехватывать сообщения поверх них.
+loadbefore:
+  - Chatty
+  - Essentials
+  - EssentialsChat
+  - CMI
+  - VentureChat
+  - CarbonChat
+  - FlectoneChat
+  - FlectonePulse
+  - Socialismus
+  - ChatEx
+  - LPC
+  - DeluxeChat
+  - InteractiveChat
+  - TownyChat
+  - SunLight
+  - AdvancedChat
+  - RoseChat
+  - ChatControl
+  - ChatControlRed
+  - Herochat
+  - MultiChat
+  - BungeeChat
+
 # Paper Library Loader скачает зависимости из настроенного центрального Maven-зеркала.
 # Они не встраиваются в JAR и не требуют relocation/shading.
 libraries:

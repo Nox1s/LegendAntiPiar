@@ -12,10 +12,12 @@ import ru.legendmine.antipiar.api.internal.DefaultChatModerationService;
 import ru.legendmine.antipiar.censor.CensorFilter;
 import ru.legendmine.antipiar.censor.CensorPreferenceStore;
 import ru.legendmine.antipiar.chat.AdvertisementDetector;
+import ru.legendmine.antipiar.chat.ChatDeduplicator;
 import ru.legendmine.antipiar.chat.ChatListener;
 import ru.legendmine.antipiar.chat.MessageNormalizer;
 import ru.legendmine.antipiar.chat.PrivateMessageListener;
 import ru.legendmine.antipiar.chat.RepeatedInvitationTracker;
+import ru.legendmine.antipiar.chat.SurfaceModerationListener;
 import ru.legendmine.antipiar.command.AntiPiarCommand;
 import ru.legendmine.antipiar.command.CensorshipCommand;
 import ru.legendmine.antipiar.config.PluginSettings;
@@ -46,6 +48,7 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
     private ChatListener chatListener;
     private DefaultChatModerationService moderationService;
     private RepeatedInvitationTracker invitationTracker;
+    private ChatDeduplicator chatDeduplicator;
     private CensorFilter censorFilter;
     private CensorPreferenceStore censorPreferences;
     private AlertPreferenceStore alertPreferences;
@@ -67,6 +70,7 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
         invitationTracker = new RepeatedInvitationTracker(
                 settings().repeatedInvitationThreshold(), settings().repeatedInvitationWindowMillis()
         );
+        chatDeduplicator = new ChatDeduplicator();
 
         storage = new AsyncSqliteStorage(
                 getLogger(), getDataFolder().toPath().resolve("data.db"), settings().retentionDays()
@@ -90,20 +94,25 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
                 advertisementDetector,
                 messageNormalizer,
                 invitationTracker,
+                chatDeduplicator,
                 storage,
                 statistics,
                 language,
                 censorPreferences,
+                alertPreferences,
                 censorFilter,
                 alertDispatcher
         );
         getServer().getServicesManager().register(
-                ChatModerationService.class, moderationService, this, ServicePriority.Normal
+                ChatModerationService.class, moderationService, this, ServicePriority.Highest
         );
-        chatListener = new ChatListener(moderationService);
+        chatListener = new ChatListener(moderationService, settings);
         getServer().getPluginManager().registerEvents(chatListener, this);
         getServer().getPluginManager().registerEvents(
                 new PrivateMessageListener(settings, moderationService), this
+        );
+        getServer().getPluginManager().registerEvents(
+                new SurfaceModerationListener(settings, moderationService), this
         );
 
         // Поддерживает случаи загрузки плагина при уже подключённых игроках (PlugMan и аналоги).
@@ -140,7 +149,8 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
                 }, 1_200L, 1_200L
         );
 
-        getLogger().info("LegendAntiPiar включён. Fast Path не выполняет SQL или сетевые запросы.");
+        getLogger().info("LegendAntiPiar v" + getPluginMeta().getVersion()
+                + " включён (режим перехвата поверх всех чат-плагинов активен).");
     }
 
     @Override
@@ -167,6 +177,10 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
             invitationTracker.clear();
             invitationTracker = null;
         }
+        if (chatDeduplicator != null) {
+            chatDeduplicator.clear();
+            chatDeduplicator = null;
+        }
         if (chatListener != null) {
             chatListener = null;
         }
@@ -179,7 +193,6 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
         }
     }
 
-    /** Добавляет новые ключи конфига, не перезаписывая существующие пользовательские настройки. */
     private void mergeDefaultConfig() {
         File configFile = new File(getDataFolder(), "config.yml");
         YamlConfiguration target = YamlConfiguration.loadConfiguration(configFile);
@@ -240,7 +253,6 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
         return rules;
     }
 
-    /** Добавляет новые встроенные термины к пользовательскому списку без удаления его содержимого. */
     private boolean mergeDefaultTerms(YamlConfiguration target,
                                       YamlConfiguration defaults,
                                       String path) {
@@ -268,7 +280,6 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
         return settings.get();
     }
 
-    /** Публичная точка доступа; сторонним плагинам предпочтительно использовать ServicesManager. */
     public ChatModerationService moderationService() {
         return moderationService;
     }
@@ -320,7 +331,6 @@ public final class LegendAntiPiarPlugin extends JavaPlugin {
     public void refreshOnlinePlayerPermissions() {
         PluginSettings currentSettings = settings();
         for (Player player : getServer().getOnlinePlayers()) {
-            // Обновляем и permissions, и сроки ограничения при изменении конфигурации.
             playerStateCache.onJoin(player, currentSettings);
         }
     }
